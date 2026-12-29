@@ -200,6 +200,30 @@ def poll_cloud_dev_inbox(ops_dir: Path) -> dict[str, Any]:
             elif tid not in grp["ticket_ids"]:
                 grp["ticket_ids"].append(tid)
 
+        # 3. Cloud partner code PR submissions (#PR-MERGE) ready for local review & merge
+        if tref.startswith("#PR-") and st in ("open", "in_progress", "review") and not _is_l2_gated(t):
+            ikey = f"pr:{tid}"
+            if ikey in acked_map:
+                continue
+            pid = _infer_project_id(t, known_projects)
+            item = {
+                "item_key": ikey,
+                "kind": "partner_pr",
+                "project_id": pid,
+                "ticket_id": tid,
+                "ticket_ref": tref,
+                "submitted_via_bot": str(t.get("created_by") or ""),
+                "title": str(t.get("title") or "").strip(),
+                "summary": str(t.get("status_text") or "").strip()[:800],
+                "goal": str(t.get("goal") or "").strip()[:1000],
+                "acceptance": str(t.get("acceptance") or "").strip()[:600],
+                "priority": str(t.get("priority") or "normal"),
+                "created_at": str(t.get("created_at") or ""),
+            }
+            by_project.setdefault(pid, []).append(item)
+            item_keys.append(ikey)
+            continue
+
     return {
         "ok": True,
         "has_new": len(item_keys) > 0,
