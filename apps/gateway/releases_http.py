@@ -126,7 +126,7 @@ class ReleasesGatewayApp:
                 if method != "GET":
                     await self._send_json(send, 405, {"ok": False, "error": "method not allowed"})
                     return
-                await self._send_json(send, 200, poll_cloud_dev_inbox(self.ops_dir))
+                await self._send_json(send, 200, poll_cloud_dev_inbox(self.ops_dir, polled_by=actor, record_heartbeat=True))
                 return
 
             if path == "/v1/releases/inbox-ack":

@@ -2,6 +2,20 @@
 // Every tab or panel in /ade must resolve its URL through routePath() (zero hardcoded paths, zero empty shells).
 
 export const ADE_ROUTES = {
+  bootstrap: { method: 'GET', path: '/v1/bootstrap', section: 'tasks' },
+  tickets_page: { method: 'GET', path: '/v1/tickets/page', section: 'tasks' },
+  personas_page: { method: 'GET', path: '/v1/personas/page', section: 'bots' },
+  alumni_page: { method: 'GET', path: '/v1/alumni/page', section: 'bots' },
+  alumni_export: { method: 'GET', path: '/v1/alumni/export', section: 'bots' },
+  bus_page: { method: 'GET', path: '/v1/bus/page', section: 'comms' },
+  departments_list: { method: 'GET', path: '/v1/departments', section: 'bots' },
+  departments_save: { method: 'POST', path: '/v1/departments', section: 'bots' },
+  transfer_list: { method: 'GET', path: '/v1/personal-transfer', section: 'comms' },
+  transfer_add: { method: 'POST', path: '/v1/personal-transfer', section: 'comms' },
+  transfer_delete: { method: 'POST', path: '/v1/personal-transfer/delete', section: 'comms' },
+  transfer_clear: { method: 'POST', path: '/v1/personal-transfer/clear', section: 'comms' },
+  transfer_file: { method: 'GET', path: '/v1/personal-transfer/file', section: 'comms' },
+  relay_send: { method: 'POST', path: '/api/v1/relay', section: 'comms' },
   search: { method: 'GET', path: '/api/search', section: 'search' },
   pr_list: { method: 'GET', path: '/api/pr/list', section: 'tasks' },
   tasks_dashboard: { method: 'GET', path: '/api/tasks/dashboard', section: 'tasks' },

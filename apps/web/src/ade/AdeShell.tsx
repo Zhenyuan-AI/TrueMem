@@ -9,23 +9,37 @@ import {
   type AdeTeamItem,
   type AdeWorkspaceEntry,
 } from './adeApi'
-import { AutomationsStage, BotStage, MemoryStage, TasksStage } from './AdeViews'
+import { AutomationsStage, BotStage, MemoryStage } from './AdeViews'
 import { BotDirectoryView } from './BotDirectoryView'
+import { CommsView } from './CommsView'
+import { PersonasLedgerView, type PersonaLedgerRow } from './PersonasLedgerView'
 import { routePath } from './routesManifest'
+import { TasksPaginatedView, type TicketsPagePayload } from './TasksPaginatedView'
 import { TeamSquadView } from './TeamSquadView'
 
-type MainView = 'tasks' | 'automations' | 'directory' | 'teams' | 'bot' | 'memory' | 'search'
+type MainView = 'tasks' | 'comms' | 'personas' | 'automations' | 'directory' | 'teams' | 'bot' | 'memory' | 'search'
 type RightTab = 'home' | 'files' | 'connect'
 
+interface BootstrapPayload {
+  server_version?: string
+  sentinel_health?: { status?: string; alert?: boolean; minutes_since_poll?: number | null }
+  departments?: { id: string; name: string; function_tags?: string[]; members?: string[] }[]
+  tickets_page?: TicketsPagePayload
+  personas_page?: { items?: PersonaLedgerRow[]; total?: number }
+  personal_transfer_count?: number
+}
+
 export default function AdeShell() {
+  const isNarrowInit = typeof window !== 'undefined' && window.innerWidth <= 768
   const [view, setView] = useState<MainView>('tasks')
+  const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
   const [bots, setBots] = useState<AdeBotItem[]>([])
   const [teams, setTeams] = useState<AdeTeamItem[]>([])
   const [botsError, setBotsError] = useState('')
   const [refreshSeq, setRefreshSeq] = useState(0)
   const [activeBotName, setActiveBotName] = useState('')
-  const [leftOpen, setLeftOpen] = useState(true)
-  const [rightOpen, setRightOpen] = useState(true)
+  const [leftOpen, setLeftOpen] = useState(!isNarrowInit)
+  const [rightOpen, setRightOpen] = useState(!isNarrowInit)
   const [rightTab, setRightTab] = useState<RightTab>('home')
   const [searchText, setSearchText] = useState('')
   const [searchResults, setSearchResults] = useState<unknown[]>([])
@@ -44,6 +58,9 @@ export default function AdeShell() {
   useEffect(() => {
     let alive = true
     setBotsError('')
+    apiGet<BootstrapPayload>(routePath('bootstrap', { ticket_limit: '50', persona_limit: '20' }), 5_000)
+      .then((b) => alive && setBootstrap(b))
+      .catch(() => {})
     Promise.all([
       apiGet(routePath('bots_all'), 5_000),
       apiGet(routePath('teams_list'), 5_000).catch(() => ({ teams: [], display_names: {} })),
@@ -59,6 +76,11 @@ export default function AdeShell() {
       .catch((e) => alive && setBotsError(`加载伙伴失败：${e instanceof Error ? e.message : e}`))
     return () => { alive = false }
   }, [refreshSeq])
+
+  function selectView(next: MainView) {
+    setView(next)
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) setLeftOpen(false)
+  }
 
   const activeBot = useMemo(
     () => bots.find((b) => b.name === activeBotName) || bots[0] || null,
@@ -176,8 +198,11 @@ export default function AdeShell() {
         <div className="ade-topbar-left">
           <button className="ade-icon-btn" onClick={() => setLeftOpen((v) => !v)} title="切换左栏">☰</button>
           <span className="ade-tab-pill">
-            {view === 'tasks' ? '任务' : view === 'automations' ? '自动化' : view === 'directory' ? '伙伴名录' : view === 'teams' ? '团队群组' : view === 'memory' ? '记忆与数据源' : view === 'search' ? '搜索' : activeBot?.displayName || 'Bots'}
+            {view === 'tasks' ? '任务大厅' : view === 'comms' ? '通讯中心' : view === 'personas' ? '画像与信用账本' : view === 'automations' ? '自动化' : view === 'directory' ? '伙伴名录' : view === 'teams' ? '团队群组' : view === 'memory' ? '记忆与数据源' : view === 'search' ? '搜索' : activeBot?.displayName || 'Bots'}
           </span>
+          {bootstrap?.sentinel_health?.alert && (
+            <span className="ade-sentinel-alert" title="本地哨兵心跳超时或未轮询">哨兵待检查</span>
+          )}
         </div>
         <div className="ade-topbar-right">
           <a href="/" className="ade-icon-btn" style={{ textDecoration: 'none' }}>旧版入口</a>
@@ -201,17 +226,23 @@ export default function AdeShell() {
             </div>
 
             <div className="ade-nav-section">
-              <button className={`ade-nav-btn ${view === 'tasks' ? 'active' : ''}`} onClick={() => setView('tasks')}>
-                <span>任务</span>
+              <button className={`ade-nav-btn ${view === 'tasks' ? 'active' : ''}`} onClick={() => selectView('tasks')}>
+                <span>任务大厅</span>
               </button>
-              <button className={`ade-nav-btn ${view === 'automations' ? 'active' : ''}`} onClick={() => setView('automations')}>
-                <span>自动化</span>
+              <button className={`ade-nav-btn ${view === 'comms' ? 'active' : ''}`} onClick={() => selectView('comms')}>
+                <span>通讯中心</span>
               </button>
-              <button className={`ade-nav-btn ${view === 'directory' ? 'active' : ''}`} onClick={() => setView('directory')}>
-                <span>伙伴名录 ({bots.length})</span>
+              <button className={`ade-nav-btn ${view === 'directory' ? 'active' : ''}`} onClick={() => selectView('directory')}>
+                <span>员工工位 ({bots.length})</span>
               </button>
-              <button className={`ade-nav-btn ${view === 'teams' ? 'active' : ''}`} onClick={() => setView('teams')}>
+              <button className={`ade-nav-btn ${view === 'personas' ? 'active' : ''}`} onClick={() => selectView('personas')}>
+                <span>画像与信用账本</span>
+              </button>
+              <button className={`ade-nav-btn ${view === 'teams' ? 'active' : ''}`} onClick={() => selectView('teams')}>
                 <span>团队群组 ({teams.length})</span>
+              </button>
+              <button className={`ade-nav-btn ${view === 'automations' ? 'active' : ''}`} onClick={() => selectView('automations')}>
+                <span>自动化</span>
               </button>
             </div>
 
@@ -254,7 +285,15 @@ export default function AdeShell() {
         )}
 
         <main className="ade-center">
-          {view === 'tasks' && <TasksStage />}
+          {view === 'tasks' && <TasksPaginatedView initialPage={bootstrap?.tickets_page || null} />}
+          {view === 'comms' && <CommsView bots={bots} />}
+          {view === 'personas' && (
+            <PersonasLedgerView
+              initialPersonas={bootstrap?.personas_page?.items}
+              initialTotal={bootstrap?.personas_page?.total}
+              initialDepartments={bootstrap?.departments}
+            />
+          )}
           {view === 'automations' && <AutomationsStage />}
           {view === 'directory' && (
             <BotDirectoryView
@@ -358,14 +397,21 @@ export default function AdeShell() {
         )}
       </div>
 
+      <nav className="ade-mob-nav" aria-label="移动端主导航">
+        <button className={`ade-mob-tab ${view === 'tasks' ? 'active' : ''}`} onClick={() => selectView('tasks')}>任务</button>
+        <button className={`ade-mob-tab ${view === 'comms' ? 'active' : ''}`} onClick={() => selectView('comms')}>通讯</button>
+        <button className={`ade-mob-tab ${view === 'directory' || view === 'bot' ? 'active' : ''}`} onClick={() => selectView('directory')}>工位</button>
+        <button className={`ade-mob-tab ${view === 'personas' ? 'active' : ''}`} onClick={() => selectView('personas')}>画像</button>
+      </nav>
+
       <footer className="ade-statusbar">
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span className="ade-dot on" /> TrueMem ADE
+            <span className="ade-dot on" /> TrueMem ADE {bootstrap?.server_version ? `v${bootstrap.server_version}` : ''}
           </span>
           <span>在线：{onlineCount} / {bots.length}</span>
         </div>
-        <div>实时路由就绪</div>
+        <div>{bootstrap?.sentinel_health?.status === 'online' ? '哨兵在线' : 'SQLite 热读就绪'}</div>
       </footer>
 
       {settingsOpen && (

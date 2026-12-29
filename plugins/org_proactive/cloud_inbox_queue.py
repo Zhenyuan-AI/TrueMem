@@ -28,6 +28,67 @@ from plugins.org_proactive.release_hub import list_release_projects
 
 _CST = timezone(timedelta(hours=8))
 _IDEA_PREFIXES = ("#IDEA", "#REQ", "#FEAT")
+_NOISE_TITLE_TOKENS = ("每日打卡", "巡检汇总", "挂起池", "自生成", "计数口径", "实测·", "升级核验")
+
+
+def _dev_inbox_handles(ops_dir: Path) -> set[str]:
+    """Derive local R&D coordinator handles dynamically from member_meta.json (zero hardcoded IDs)."""
+    meta_raw = _load_json(Path(ops_dir) / "member_meta.json", {})
+    members = (
+        meta_raw.get("members")
+        if isinstance(meta_raw, dict) and isinstance(meta_raw.get("members"), dict)
+        else (meta_raw if isinstance(meta_raw, dict) else {})
+    )
+    out: set[str] = {"coordinator"}
+    for h, ent in members.items():
+        if not isinstance(ent, dict):
+            continue
+        tier = str(ent.get("tier") or "").strip().lower()
+        caps = {str(c).strip().lower() for c in (ent.get("capabilities") or [])}
+        role_txt = str(ent.get("role") or "").lower()
+        if tier in ("coordinator", "dev_coordinator") or "dev_inbox_owner" in caps or "总管协调" in role_txt:
+            out.add(str(h).strip().lower())
+    return out
+
+
+def _parse_cst_ts(raw: str) -> datetime | None:
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S %z", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S%z"):
+        try:
+            dt = datetime.strptime(s, fmt)
+            return dt if dt.tzinfo else dt.replace(tzinfo=_CST)
+        except ValueError:
+            continue
+    return None
+
+
+def get_sentinel_health(ops_dir: Path, *, stale_minutes: int = 45) -> dict[str, Any]:
+    """Check whether the local sentinel has polled the cloud inbox within `stale_minutes`."""
+    cursor_raw = _load_json(Path(ops_dir) / "cloud_inbox_cursor.json", {})
+    last_polled = str(cursor_raw.get("last_polled_at") or "").strip() if isinstance(cursor_raw, dict) else ""
+    last_by = str(cursor_raw.get("last_polled_by") or "").strip() if isinstance(cursor_raw, dict) else ""
+    dt = _parse_cst_ts(last_polled)
+    if dt is None:
+        return {
+            "status": "never_polled",
+            "alert": True,
+            "last_polled_at": "",
+            "last_polled_by": last_by,
+            "minutes_since_poll": None,
+            "stale_threshold_minutes": int(stale_minutes),
+        }
+    mins = max(0.0, (datetime.now(_CST) - dt.astimezone(_CST)).total_seconds() / 60.0)
+    is_stale = mins > float(stale_minutes)
+    return {
+        "status": "stale" if is_stale else "online",
+        "alert": is_stale,
+        "last_polled_at": last_polled,
+        "last_polled_by": last_by,
+        "minutes_since_poll": round(mins, 1),
+        "stale_threshold_minutes": int(stale_minutes),
+    }
 
 
 def _now_cst() -> str:
@@ -111,15 +172,32 @@ def _triager_handles(ops_dir: Path) -> set[str]:
     return out
 
 
-def poll_cloud_dev_inbox(ops_dir: Path) -> dict[str, Any]:
-    """Return unacknowledged `#IDEA-*` requests and peer-verified `#BUG-*` defects grouped by `project_id`."""
+def poll_cloud_dev_inbox(
+    ops_dir: Path,
+    *,
+    polled_by: str = "",
+    record_heartbeat: bool = False,
+) -> dict[str, Any]:
+    """Return unacknowledged `#IDEA-*`, verified `#BUG-*`, `#PR-*`, and direct-assigned dev tickets grouped by `project_id`."""
     ops = Path(ops_dir)
     projs_list = list_release_projects(ops)
     known_projects = {str(p.get("project_id") or ""): p for p in projs_list if p.get("project_id")}
     triagers = _triager_handles(ops)
+    dev_handles = _dev_inbox_handles(ops)
 
-    cursor_raw = _load_json(ops / "cloud_inbox_cursor.json", {"version": 1, "acked": {}})
-    acked_map = cursor_raw.get("acked") if isinstance(cursor_raw, dict) and isinstance(cursor_raw.get("acked"), dict) else {}
+    cursor_p = ops / "cloud_inbox_cursor.json"
+    cursor_raw = _load_json(cursor_p, {"version": 1, "acked": {}})
+    if not isinstance(cursor_raw, dict):
+        cursor_raw = {"version": 1, "acked": {}}
+    acked_map = cursor_raw.get("acked") if isinstance(cursor_raw.get("acked"), dict) else {}
+    now_str = _now_cst()
+    if record_heartbeat:
+        cursor_raw.setdefault("version", 1)
+        cursor_raw.setdefault("acked", acked_map)
+        cursor_raw["last_polled_at"] = now_str
+        if polled_by:
+            cursor_raw["last_polled_by"] = str(polled_by).strip()[:48]
+        _atomic_write_json(cursor_p, cursor_raw)
 
     tks_raw = _load_json(ops / "tickets.json", [])
     tlist = tks_raw.get("tickets") if isinstance(tks_raw, dict) else (tks_raw if isinstance(tks_raw, list) else [])
@@ -226,6 +304,40 @@ def poll_cloud_dev_inbox(ops_dir: Path) -> dict[str, Any]:
             item_keys.append(ikey)
             continue
 
+        # 4. Catch-all for direct dev-assigned actionable bug/PR/fix tickets filed WITHOUT #BUG/#PR- ref prefix
+        to_low = str(t.get("to") or t.get("assignee") or "").strip().lower()
+        title_str = str(t.get("title") or "").strip()
+        if (
+            not tref.startswith("#BUG")
+            and not tref.startswith("#PR-")
+            and to_low in dev_handles
+            and st in ("open", "review")
+            and not _is_l2_gated(t)
+            and not any(nt in title_str for nt in _NOISE_TITLE_TOKENS)
+            and any(k in title_str.lower() for k in ("bug", "缺陷", "漏洞", "口径不符", "[pr", "pr-merge", "修复", "竞态", "加固", "校验"))
+        ):
+            ikey = f"direct:{tid}"
+            if ikey in acked_map:
+                continue
+            pid = _infer_project_id(t, known_projects)
+            item = {
+                "item_key": ikey,
+                "kind": "direct_dev_ticket",
+                "project_id": pid,
+                "ticket_id": tid,
+                "ticket_ref": tref,
+                "submitted_via_bot": str(t.get("created_by") or ""),
+                "title": title_str,
+                "summary": str(t.get("status_text") or "").strip()[:800],
+                "goal": str(t.get("goal") or "").strip()[:1000],
+                "acceptance": str(t.get("acceptance") or "").strip()[:600],
+                "priority": str(t.get("priority") or "normal"),
+                "created_at": str(t.get("created_at") or ""),
+            }
+            by_project.setdefault(pid, []).append(item)
+            item_keys.append(ikey)
+            continue
+
     return {
         "ok": True,
         "has_new": len(item_keys) > 0,
@@ -233,7 +345,8 @@ def poll_cloud_dev_inbox(ops_dir: Path) -> dict[str, Any]:
         "project_count": len(by_project),
         "item_keys": item_keys,
         "by_project": by_project,
-        "polled_at": _now_cst(),
+        "polled_at": now_str,
+        "sentinel_health": get_sentinel_health(ops),
     }
 
 

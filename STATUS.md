@@ -1,6 +1,6 @@
-# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.11.0）
+# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.12.0）
 
-- **状态**：已完成并上线 `v6.11.0`（系统工程硬电路与去人化机制加固：① 新增 `plugins/org_proactive/ticket_governance_guard.py`，服务端强制将未验证转述单降级为 `L2_owner_decision / standing_approval=false` 并路由 `needs_boss`；② 新增 `plugins/org_proactive/token_audience_guard.py`，在 MCP 鉴权入口严格校验 JWT `aud` 与 OAuth `resource` 绑定，阻断跨服务令牌混用；③ 升级 `apps/gateway/issue_router.py` 与 `apps/mcp_tools/core_schemas.py`，根除协调席自上报自环并统一工具口径；④ 新增 `plugins/org_proactive/rules_sync.py`，为全局规则生成确定性 `rules_version` 指纹与成员签收账本，规则变更自动触发全员 `rules_stale` 同步；⑤ 清理派测清单残留下载词，实现 100% 零审批云端实测与公开仓 `README.md` 开箱引导）
+- **状态**：已完成并上线 `v6.12.0`（Strangler Fig 长期架构演进第一批 + O1/O2 伙伴加固 PR 合入 + 哨兵防漏闭环：① 合入 O1 双写租户归属事务级守卫 PR 与 O2 SoulBlock/五行索引跨进程锁与损坏隔离 PR；② 新增 `plugins/storage_tenant/hot_read_pagination.py` 与 `apps/gateway/bootstrap_http.py`，基于 SQLite WAL 落地 1-RTT `/v1/bootstrap` 首屏聚合、weak ETag 304 与 `/v1/tickets|personas|alumni|bus/page` 游标分页；③ 零新增旧页补丁 JS，在 `apps/web/src/ade/` 完成 390px 手机端优先第一批替代视图（任务大厅、三通道通讯中心、独立画像信用账本/部门编组/历史档案）并通过 Playwright 实机 E2E Gate 8；④ 强化 `plugins/org_proactive/cloud_inbox_queue.py` 动态角色防漏分拣与 45 分钟哨兵心跳失联自检）
 - **本轮目标**：在不改动下游 30 分钟轮询、同伴派子单、子仓 `handover/`、TBP v1 总线唤醒与 `[R-036]` 互审闭环的前提下，持续推进 TrueMem v7.0 单仓新区（`core/` + `plugins/` + `apps/`）八大器官插件落地，保持 29 项 MCP 工具面稳定与商业零硬编码治理。
 - **已完成**：
   - **Tier-0 无损双轨库 (`knowledge/lossless_archive.db`)**：**305.39 MB**（原始 3.10 GB 压缩去重），含 **2,173+** 条会话、**68,249+** 条无损脱敏原文消息、**108,168+** 条 6 工具结构化轨迹（**1,910** 处真实报错）、**834** 条文件断点游标；二次真增量耗时 **3.2~7.1s**；全库隐私审计 **0 泄漏**；CJK 2 字 FTS5 毫秒级检索命中。

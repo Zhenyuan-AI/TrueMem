@@ -8,6 +8,13 @@ Connects Stage-1 detachable organ plugins into live TrueMem runtime traffic:
 - O2: SoulBlock tamper-evident hash chain (ops_memory/soul_chain.json).
 - O3: Optional verified solar_terms_pillar table lookup for ReferenceWuxingEngine.
 - O4: Zero-waiver PermissionGate receipt issuance & verification for owner actions.
+
+Write-path hardening: the soul chain is appended through soul_block.append_to_chain_file
+(cross-process file lock + verify-before-append + unique-temp atomic replace). A corrupt
+chain file is quarantined and the append is refused (fail-closed, history kept). The
+chain head is anchored OUT of the chain file in canonical_guards.db
+(soul_head_anchor), so truncation / full-history rewrite is detectable by
+verify_soul_ledger.
 """
 
 from __future__ import annotations
@@ -21,7 +28,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from plugins.memory_chain.soul_block import append_block, verify_chain
+from plugins.memory_chain.soul_block import (
+    ChainCorruptError,
+    append_to_chain_file,
+    load_chain,
+    verify_chain,
+)
 from plugins.prescription_gate.permission_gate import ApprovalReceipt, PermissionGate
 from plugins.storage_tenant.canonical_schema_guards import DDL as GUARDS_DDL, SEED_METERS, append_audit
 from plugins.wuxing_diagnosis.engine.solar_terms_pillar import (
@@ -35,6 +47,11 @@ _CST = timezone(timedelta(hours=8))
 _RUNTIME_LOCK = threading.Lock()
 _GATES: dict[str, PermissionGate] = {}
 _SOLAR_CACHE: dict[str, tuple[int, SolarTermTable | None]] = {}
+_SOUL_ANCHOR_DDL = (
+    "CREATE TABLE IF NOT EXISTS soul_head_anchor("
+    "id INTEGER PRIMARY KEY CHECK(id=1), count INTEGER NOT NULL, "
+    "head_hash TEXT NOT NULL, updated_at TEXT NOT NULL)"
+)
 
 
 def _now_cst() -> str:
@@ -57,6 +74,40 @@ def _ensure_guards_db(db_path: Path) -> sqlite3.Connection:
         )
         con.execute("COMMIT")
     return con
+
+
+def _read_soul_anchor(ops_dir: Path) -> dict[str, Any] | None:
+    """Read the out-of-chain soul head anchor (canonical_guards.db), None when absent."""
+    db = Path(ops_dir) / "canonical_guards.db"
+    if not db.is_file():
+        return None
+    con = sqlite3.connect(str(db), timeout=5.0)
+    try:
+        row = con.execute("SELECT count, head_hash FROM soul_head_anchor WHERE id=1").fetchone()
+    except sqlite3.Error:
+        return None
+    finally:
+        con.close()
+    if not row:
+        return None
+    return {"count": int(row[0]), "head_hash": str(row[1])}
+
+
+def _write_soul_anchor(ops_dir: Path, *, count: int, head_hash: str, updated_at: str) -> None:
+    """Persist the chain head checkpoint outside soul_chain.json (different store/format)."""
+    con = _ensure_guards_db(Path(ops_dir) / "canonical_guards.db")
+    try:
+        con.execute(_SOUL_ANCHOR_DDL)
+        con.execute("BEGIN IMMEDIATE")
+        con.execute(
+            "INSERT INTO soul_head_anchor(id,count,head_hash,updated_at) VALUES(1,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET count=excluded.count, head_hash=excluded.head_hash, "
+            "updated_at=excluded.updated_at",
+            (int(count), str(head_hash), str(updated_at)),
+        )
+        con.execute("COMMIT")
+    finally:
+        con.close()
 
 
 def record_organ_audit_and_soul(
@@ -102,43 +153,41 @@ def record_organ_audit_and_soul(
 
         if record_soul:
             chain_p = ops / "soul_chain.json"
-            chain: list[dict[str, Any]] = []
-            if chain_p.is_file():
-                try:
-                    loaded = json.loads(chain_p.read_text(encoding="utf-8"))
-                    if not isinstance(loaded, list):
-                        raise ValueError("soul_chain.json root must be a list")
-                    chain = loaded
-                except Exception as exc:
-                    bak = chain_p.with_name(f"soul_chain.corrupt.{nonce}.json")
-                    try:
-                        bak.write_bytes(chain_p.read_bytes())
-                    except Exception:
-                        pass
-                    raise ValueError(f"soul_chain.json corrupted (quarantined to {bak.name}): {exc}") from exc
-            blk = append_block(
-                chain,
+            anchor = _read_soul_anchor(ops)
+            blk, _chain = append_to_chain_file(
+                chain_p,
                 ts=ts,
                 author=str(actor or "system"),
                 kind=str(action or "memory"),
                 payload=payload,
                 visibility=visibility,
+                anchor=anchor,
+                on_committed=lambda block, chain: _write_soul_anchor(
+                    ops, count=len(chain), head_hash=str(block["block_hash"]), updated_at=ts),
             )
-            tmp = chain_p.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps(chain, ensure_ascii=False, indent=2), encoding="utf-8")
-            tmp.replace(chain_p)
             out["soul_seq"] = blk["seq"]
             out["soul_head_hash"] = blk["block_hash"]
     return out
 
 
 def verify_soul_ledger(ops_dir: Path) -> dict[str, Any]:
-    """Verify O2 SoulBlock chain integrity on disk."""
-    chain_p = Path(ops_dir) / "soul_chain.json"
+    """Verify O2 SoulBlock chain on disk, cross-checked against the out-of-chain head anchor.
+
+    Detects empty-chain rollback, tail truncation and full-history rewrite as long as
+    the anchor in canonical_guards.db is intact.
+    """
+    ops = Path(ops_dir)
+    chain_p = ops / "soul_chain.json"
+    anchor = _read_soul_anchor(ops)
     if not chain_p.is_file():
-        return {"ok": True, "count": 0, "head_hash": None, "errors": []}
-    chain = json.loads(chain_p.read_text(encoding="utf-8"))
-    return verify_chain(chain if isinstance(chain, list) else [])
+        return verify_chain([], anchor=anchor)
+    try:
+        chain = load_chain(chain_p, verify=False, quarantine_on_error=False)
+    except ChainCorruptError as exc:
+        return {"ok": False, "count": 0, "head_hash": None,
+                "errors": [{"seq": None, "reason": str(exc)}],
+                "anchor_checked": anchor is not None}
+    return verify_chain(chain, anchor=anchor)
 
 
 def get_permission_gate(ops_dir: Path) -> PermissionGate:

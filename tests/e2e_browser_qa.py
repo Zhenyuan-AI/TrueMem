@@ -388,6 +388,19 @@ def run_e2e_suite() -> None:
                     ov = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
                     assert ov <= 4, f"Mobile horizontal overflow on view={mv}: {ov}px"
                 print("[PASS] Gate 5: Mobile 390px zero horizontal overflow across core views")
+
+                # Gate 8: /ade Batch 1 (same-cookie reuse, 1-RTT /v1/bootstrap, mobile 390px Tasks/Comms/Bots/Personas)
+                page.goto(f"{base_url}/ade", wait_until="networkidle")
+                page.wait_for_selector(".ade-mob-nav", state="visible", timeout=10000)
+                page.wait_for_timeout(200)
+                for tab_idx, expected_h in ((0, "任务大厅"), (1, "通讯中心"), (3, "成员画像与信用账本")):
+                    page.locator(".ade-mob-nav .ade-mob-tab").nth(tab_idx).click()
+                    page.wait_for_timeout(200)
+                    h_txt = page.inner_text(".ade-stage-title")
+                    assert expected_h in h_txt, f"/ade mobile tab {tab_idx} expected {expected_h}, got {h_txt}"
+                    ov_ade = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                    assert ov_ade <= 2, f"/ade 390px horizontal overflow={ov_ade}px on tab {tab_idx}"
+                print("[PASS] Gate 8: /ade Batch 1 (1-RTT bootstrap + mobile 390px Tasks/Comms/Personas zero overflow)")
                 ctx.close()
 
                 # ==================== GATE 6: QA SANDBOX SSO + FULL-BUTTON DRY-RUN + ZERO MUTATION ====================

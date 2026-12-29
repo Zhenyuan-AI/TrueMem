@@ -13,9 +13,11 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import tarfile
 import tempfile
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 _CST = timezone(timedelta(hours=8))
@@ -114,6 +116,48 @@ def normalize_dimensions(raw_dims: Any) -> list[dict[str, str]]:
             seen.add(item_d["id"])
             out.append(item_d)
     return out or [dict(d) for d in DEFAULT_DIMENSIONS]
+
+
+def _sync_bundle_to_public_mirror(ops_dir: Path, project_id: str, tar_path: Path, record: dict[str, Any]) -> int:
+    """Auto-mirror clean text source files into `workspaces/_public/代码仓/<project_id>/` for zero-approval MCP audits."""
+    ws_root = Path(ops_dir).parent / "workspaces"
+    if not ws_root.is_dir() or not tar_path.is_file():
+        return 0
+    dst = ws_root / "_public" / "代码仓" / project_id
+    if dst.exists():
+        shutil.rmtree(dst, ignore_errors=True)
+    dst.mkdir(parents=True, exist_ok=True)
+    text_exts = {".py", ".md", ".txt", ".json", ".yml", ".yaml", ".toml", ".sh", ".html", ".css", ".js", ".ts", ".example"}
+    count = 0
+    try:
+        with tarfile.open(tar_path, "r:gz") as tf:
+            for m in tf.getmembers():
+                if not m.isfile() or m.size > 512_000:
+                    continue
+                rel = PurePosixPath(m.name)
+                if ".." in rel.parts or rel.is_absolute():
+                    continue
+                if rel.name.startswith(".env") and rel.name != ".env.example":
+                    continue
+                if rel.suffix.lower() not in text_exts and rel.name not in ("Dockerfile", "LICENSE", "VERSION"):
+                    continue
+                out_f = dst / Path(*rel.parts)
+                out_f.parent.mkdir(parents=True, exist_ok=True)
+                fobj = tf.extractfile(m)
+                if fobj is not None:
+                    out_f.write_bytes(fobj.read())
+                    count += 1
+        _atomic_write_json(dst / "_MANIFEST.json", {
+            "project_id": project_id,
+            "version": record.get("version"),
+            "sha256": record.get("sha256"),
+            "repo": record.get("repo"),
+            "mirrored_files": count,
+            "mirrored_at": _now_cst(),
+        })
+    except Exception:
+        return count
+    return count
 
 
 def register_release_bundle(
@@ -215,6 +259,7 @@ def register_release_bundle(
     }
     reg["updated_at"] = now
     _atomic_write_json(reg_path, reg)
+    _sync_bundle_to_public_mirror(ops, pid, tar_path, record)
     return record
 
 

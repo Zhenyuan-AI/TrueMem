@@ -5,6 +5,13 @@
 Preserves DualWriteAdapter's 11-column `tickets` table via sidecar `ticket_payloads`,
 serves indexed reads with smooth JSON fallback on switch-off/missing DB/timeout/error,
 and enforces zero hardcoded tenants, paths, or secrets.
+
+Transactional hardening: the cross-tenant ticket_id guard is no longer a bare
+read-then-write precheck. DualWriteAdapter.write_ticket checks ownership inside its
+BEGIN IMMEDIATE transaction before touching the JSON primary, and the adapter-less
+path guards + writes JSON inside one `_rw_tx()` as well. A JSON-only legacy record
+(no SQLite row yet) is protected through the optional `json_ticket_owner(ticket_id)`
+reader, consulted inside the same transaction and before warm/migration writes.
 """
 from __future__ import annotations
 
@@ -82,6 +89,33 @@ def _undo(con: sqlite3.Connection, nested: bool) -> None:
         if nested: con.execute("ROLLBACK TO hot_audit_sp"); con.execute("RELEASE hot_audit_sp")
         elif con.in_transaction: con.execute("ROLLBACK")
 
+def json_ticket_owner_from_file(tickets_json_path: str | Path) -> Callable[[str], Optional[str]]:
+    """Build a cross-tenant JSON ownership reader over the primary tickets.json file.
+
+    Accepts either a JSON array of records or {"tickets": [...]}; each record is
+    matched on "ticket_id" (hot-read shape) or "id" (archive shape) and its
+    "tenant_id" is returned. Unreadable/absent file -> None (unknown, fail-open
+    only for this JSON-side check; the SQLite guard still applies).
+    """
+    path = Path(tickets_json_path)
+
+    def _reader(ticket_id: str) -> Optional[str]:
+        try:
+            if not path.is_file(): return None
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+        rows = raw.get("tickets", raw) if isinstance(raw, dict) else raw
+        if not isinstance(rows, list): return None
+        for item in rows:
+            if not isinstance(item, dict): continue
+            if str(item.get("ticket_id") or item.get("id") or "") == str(ticket_id):
+                tid = item.get("tenant_id")
+                return str(tid) if tid not in (None, "") else None
+        return None
+
+    return _reader
+
 def safe_append_audit(con: sqlite3.Connection, tenant_id: str, actor: str, action: str, entry_hash: str, created_at: str,
                       target_type: str = "", target_id: str = "", payload_hash: str = "", max_retries: int = 5, busy_timeout_ms: int = 5000) -> tuple[int, bool]:
     """Append to audit_log -> (entry_id, deduplicated); fast-fail stale snapshot & restore busy_timeout."""
@@ -127,6 +161,7 @@ class HotReadIndex:
     json_ticket_reader: Optional[Callable[[str, str], Optional[dict[str, Any]]]] = None
     json_tickets_lister: Optional[Callable[..., list[dict[str, Any]]]] = None
     json_usage_lister: Optional[Callable[..., list[dict[str, Any]]]] = None
+    json_ticket_owner: Optional[Callable[[str], Optional[str]]] = None
     env: Mapping[str, str] = field(default_factory=lambda: os.environ)
     wal_warn_bytes: Optional[int] = None; read_timeout_ms: Optional[int] = None; busy_timeout_ms: Optional[int] = None
     _wlock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -200,12 +235,18 @@ class HotReadIndex:
         self._schema_ready = True
 
     def _ticket_conflict(self, ticket_id: str, tenant_id: str) -> bool:
+        """Fast read-only precheck (advisory only; the authoritative guard runs in-tx)."""
         try:
             if not Path(self._path()).is_file(): return False
             con = self._get_ro()
             tbls = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN('tickets','ticket_payloads')")]
             return any((r := con.execute(f"SELECT tenant_id FROM {t} WHERE ticket_id=?", (ticket_id,)).fetchone()) is not None and r[0] != tenant_id for t in tbls)
         except (ValueError, sqlite3.Error): return False
+
+    def _json_foreign_owner(self, ticket_id: str, tenant_id: str) -> Optional[str]:
+        if self.json_ticket_owner is None: return None
+        owner = self.json_ticket_owner(ticket_id)
+        return str(owner) if owner is not None and str(owner) != str(tenant_id) else None
 
     def _upsert_ticket(self, con: sqlite3.Connection, rec: Mapping[str, Any], *, write_meta: bool) -> bool:
         for tbl in ("tickets", "ticket_payloads"):
@@ -219,15 +260,35 @@ class HotReadIndex:
 
     def write_ticket(self, record: Mapping[str, Any]) -> WriteResult:
         _require(record, "ticket_id", "tenant_id", "state", "created_at", "updated_at")
-        if self._ticket_conflict(record["ticket_id"], record["tenant_id"]): return WriteResult(False, False, False, detail="tenant conflict: ticket_id owned by another tenant", conflict=True)
         has_dw = self.dual_write_adapter is not None
         if has_dw:
-            dw = self.dual_write_adapter.write_ticket(record); jw = bool(dw.json_written)
-            if not dw.sqlite_written: return WriteResult(not dw.duplicate, jw, False, dw.duplicate, dw.duplicate, 0, dw.detail)
+            dw = self.dual_write_adapter
+            if getattr(dw, "json_owner_reader", None) is None and self.json_ticket_owner is not None:
+                dw.json_owner_reader = self.json_ticket_owner
+            res = dw.write_ticket(record)
+            if getattr(res, "conflict", False):
+                return WriteResult(False, False, False, detail=res.detail or "tenant conflict: ticket_id owned by another tenant", conflict=True)
+            jw = bool(res.json_written)
+            if not res.sqlite_written:
+                return WriteResult(not res.duplicate, jw, False, res.duplicate, res.duplicate, 0, res.detail)
+        elif self.dual_write_active:
+            # Guard, primary JSON write and SQLite upsert share one BEGIN IMMEDIATE tx:
+            # a conflicting writer never reaches the JSON store.
+            self.ensure_schema()
+            try:
+                with self._rw_tx() as con:
+                    ok = self._upsert_ticket(con, record, write_meta=True)
+                    if self.json_writer: self.json_writer("tickets", record)
+                    jw = self.json_writer is not None
+            except TenantConflictError:
+                return WriteResult(False, False, False, detail="tenant conflict: ticket_id owned by another tenant", conflict=True)
+            return WriteResult(ok, jw, ok, not ok, not ok, 0, "" if ok else "stale update ignored")
         else:
+            owner = self._json_foreign_owner(record["ticket_id"], record["tenant_id"])
+            if owner is not None:
+                return WriteResult(False, False, False, detail=f"tenant conflict: ticket_id owned by tenant {owner!r} (json)", conflict=True)
             if self.json_writer: self.json_writer("tickets", record)
-            jw = self.json_writer is not None
-            if not self.dual_write_active: return WriteResult(True, jw, False, False, False, 0, "switch off: JSON only")
+            return WriteResult(True, self.json_writer is not None, False, False, False, 0, "switch off: JSON only")
         self.ensure_schema()
         try:
             with self._rw_tx() as con: ok = self._upsert_ticket(con, record, write_meta=not has_dw)
@@ -240,6 +301,9 @@ class HotReadIndex:
             for rec in records:
                 if rec.get("tenant_id") == tid:
                     _require(rec, "ticket_id", "tenant_id", "state", "created_at", "updated_at")
+                    owner = self._json_foreign_owner(rec["ticket_id"], tid)
+                    if owner is not None:
+                        raise TenantConflictError(f"ticket_id {rec['ticket_id']} owned by tenant {owner!r} in JSON")
                     count += int(self._upsert_ticket(con, rec, write_meta=True))
         return count
 

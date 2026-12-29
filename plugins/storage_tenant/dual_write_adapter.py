@@ -5,6 +5,13 @@ TRUEMEM_SQLITE_DUAL_WRITE is on, the same record is mirrored into SQLite
 in one transaction. Turning the switch off is the rollback: JSON writes
 continue, SQLite is not touched. No tenant/member/price defaults are
 baked in; identity comes from each record, paths/switch from config.
+
+Tenant ownership guard: for tickets the cross-tenant check
+and the primary JSON write both happen INSIDE the BEGIN IMMEDIATE
+transaction. A foreign tenant owning the ticket_id in SQLite or in the
+JSON store (optional json_owner_reader) makes the call fail closed with
+conflict=True and json_written=False, and the original tenant's JSON is
+never overwritten.
 """
 from __future__ import annotations
 
@@ -49,6 +56,14 @@ CREATE INDEX IF NOT EXISTS ix_tickets_assignee ON tickets(tenant_id,assignee,sta
 CREATE INDEX IF NOT EXISTS ix_bus_thread ON bus_events(tenant_id,thread_id,seq);
 """
 
+_UPSERT_TICKET = """INSERT INTO tickets VALUES(?,?,?,?,?,?,?,?,?,?,?)
+   ON CONFLICT(ticket_id) DO UPDATE SET
+     assignee=excluded.assignee, reviewer=excluded.reviewer,
+     state=excluded.state, priority=excluded.priority,
+     ticket_ref=excluded.ticket_ref, doc_id=excluded.doc_id,
+     payload_hash=excluded.payload_hash, updated_at=excluded.updated_at
+   WHERE excluded.updated_at >= tickets.updated_at"""
+
 
 def switch_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
     return (env or os.environ).get(SWITCH_ENV, "0").strip().lower() in _TRUE
@@ -71,16 +86,23 @@ class DualWriteResult:
     sqlite_written: bool
     duplicate: bool = False
     detail: str = ""
+    conflict: bool = False
 
 
 @dataclass
 class DualWriteAdapter:
-    """json_writer(kind, record) persists the primary JSON record."""
+    """json_writer(kind, record) persists the primary JSON record.
+
+    json_owner_reader(ticket_id) -> tenant_id currently owning that ticket_id
+    in the JSON store (None when absent). It is consulted inside the write
+    transaction so JSON-only legacy records cannot be taken over silently.
+    """
 
     json_writer: Callable[[str, Mapping[str, Any]], None]
     sqlite_path: Optional[str] = None
     enabled: Optional[bool] = None  # None -> read switch from env
     env: Mapping[str, str] = field(default_factory=lambda: os.environ)
+    json_owner_reader: Optional[Callable[[str], Optional[str]]] = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @property
@@ -102,28 +124,73 @@ class DualWriteAdapter:
         conn.executescript(_SCHEMA)
         return conn
 
+    # -- tenant ownership guard ----------------------------------------
+    @staticmethod
+    def _sqlite_foreign_owner(conn: sqlite3.Connection, ticket_id: str,
+                              tenant_id: str) -> Optional[str]:
+        """Return the foreign tenant owning ticket_id in SQLite, if any."""
+        for tbl in ("tickets", "ticket_payloads"):
+            exists = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                (tbl,)).fetchone()
+            if not exists:
+                continue
+            row = conn.execute(f"SELECT tenant_id FROM {tbl} WHERE ticket_id=?",
+                               (ticket_id,)).fetchone()
+            if row is not None and str(row[0]) != str(tenant_id):
+                return str(row[0])
+        return None
+
+    def _json_foreign_owner(self, ticket_id: str, tenant_id: str) -> Optional[str]:
+        if self.json_owner_reader is None:
+            return None
+        owner = self.json_owner_reader(ticket_id)
+        if owner is not None and str(owner) != str(tenant_id):
+            return str(owner)
+        return None
+
+    @staticmethod
+    def _conflict(owner: str, where: str) -> DualWriteResult:
+        return DualWriteResult(False, False, conflict=True,
+                               detail=f"tenant conflict: ticket_id owned by tenant {owner!r} ({where})")
+
     # -- writes ---------------------------------------------------------
     def write_ticket(self, record: Mapping[str, Any]) -> DualWriteResult:
         _require(record, "ticket_id", "tenant_id", "state", "created_at", "updated_at")
-        self.json_writer("tickets", record)
         if not self.active:
+            # Switch off: JSON only. Still refuse a cross-tenant takeover when
+            # a JSON ownership reader is wired.
+            owner = self._json_foreign_owner(record["ticket_id"], record["tenant_id"])
+            if owner is not None:
+                return self._conflict(owner, "json")
+            self.json_writer("tickets", record)
             return DualWriteResult(True, False, detail="switch off: JSON only")
         with self._lock, self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            cur = conn.execute(
-                """INSERT INTO tickets VALUES(?,?,?,?,?,?,?,?,?,?,?)
-                   ON CONFLICT(ticket_id) DO UPDATE SET
-                     assignee=excluded.assignee, reviewer=excluded.reviewer,
-                     state=excluded.state, priority=excluded.priority,
-                     ticket_ref=excluded.ticket_ref, doc_id=excluded.doc_id,
-                     payload_hash=excluded.payload_hash, updated_at=excluded.updated_at
-                   WHERE excluded.updated_at >= tickets.updated_at""",
-                (record["ticket_id"], record["tenant_id"], record.get("assignee"),
-                 record.get("reviewer"), record["state"],
-                 record.get("priority") or "normal", record.get("ticket_ref"),
-                 record.get("doc_id"), _hash(record),
-                 record["created_at"], record["updated_at"]))
-            conn.execute("COMMIT")
+            try:
+                owner = self._sqlite_foreign_owner(conn, record["ticket_id"], record["tenant_id"])
+                if owner is not None:
+                    conn.execute("ROLLBACK")
+                    return self._conflict(owner, "sqlite")
+                owner = self._json_foreign_owner(record["ticket_id"], record["tenant_id"])
+                if owner is not None:
+                    conn.execute("ROLLBACK")
+                    return self._conflict(owner, "json")
+                cur = conn.execute(
+                    _UPSERT_TICKET,
+                    (record["ticket_id"], record["tenant_id"], record.get("assignee"),
+                     record.get("reviewer"), record["state"],
+                     record.get("priority") or "normal", record.get("ticket_ref"),
+                     record.get("doc_id"), _hash(record),
+                     record["created_at"], record["updated_at"]))
+                # Primary JSON write only after the guard passed; still inside the
+                # SQLite write lock so concurrent same-id writers serialize here.
+                self.json_writer("tickets", record)
+                conn.execute("COMMIT")
+            except Exception:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
             return DualWriteResult(True, cur.rowcount > 0,
                                    duplicate=cur.rowcount == 0,
                                    detail="stale update ignored" if cur.rowcount == 0 else "")

@@ -8,17 +8,29 @@ index (ops_memory/wuxing_memory_index.json) without modifying raw memory text or
 Supports complementary retrieval:
 - specialize: match a Bot's dominant element to deepen domain expertise;
 - complement: match a Bot's weakest element to fill blind spots ("不及则补缺").
+
+Write-path hardening: a corrupted index file is never treated as an empty index on the
+write path. `upsert_memory_tag` loads with strict=True (corrupt => quarantine copy +
+MemoryIndexCorruptError, fail-closed, nothing overwritten), runs the read-modify-write
+under a cross-process file lock, and saves via a unique temp file + fsync + os.replace.
+Read-only queries stay non-destructive (strict=False => []).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import uuid
 from pathlib import Path
 from typing import Any
 
 from core.contracts.teams import EcologyTag
 from core.contracts.wuxing import WUXING_KEYS
+from plugins.memory_chain.soul_block import file_lock, quarantine_file
+
+
+class MemoryIndexCorruptError(ValueError):
+    """五行记忆索引文件损坏；已隔离副本，写入路径 fail-closed。"""
 
 
 def _is_enabled() -> bool:
@@ -30,7 +42,12 @@ def _index_path(ops_dir: Path) -> Path:
     return Path(ops_dir) / "wuxing_memory_index.json"
 
 
-def load_memory_index(ops_dir: Path) -> dict[str, dict[str, Any]]:
+def load_memory_index(ops_dir: Path, *, strict: bool = False) -> dict[str, dict[str, Any]]:
+    """Load the sidecar index.
+
+    strict=False (read path): corrupt file => {} (never modifies the file).
+    strict=True  (write path): corrupt file => quarantine copy + MemoryIndexCorruptError.
+    """
     if not _is_enabled():
         return {}
     fp = _index_path(ops_dir)
@@ -38,9 +55,17 @@ def load_memory_index(ops_dir: Path) -> dict[str, dict[str, Any]]:
         return {}
     try:
         data = json.loads(fp.read_text(encoding="utf-8"))
-        items = data.get("entries", data) if isinstance(data, dict) else {}
-        return items if isinstance(items, dict) else {}
-    except Exception:
+        if not isinstance(data, dict):
+            raise ValueError("root must be a JSON object")
+        items = data.get("entries", data) if isinstance(data, dict) else None
+        if not isinstance(items, dict):
+            raise ValueError("entries must be a JSON object")
+        return items
+    except Exception as exc:
+        if strict:
+            bak = quarantine_file(fp, reason="corrupt")
+            raise MemoryIndexCorruptError(
+                f"wuxing_memory_index.json corrupted (quarantined to {bak.name}): {exc}") from exc
         return {}
 
 
@@ -52,13 +77,17 @@ def upsert_memory_tag(
     tag: EcologyTag | None,
     source_path: str = "",
 ) -> dict[str, Any] | None:
-    """Index or update one memory document's 5-element sidecar metadata."""
+    """Index or update one memory document's 5-element sidecar metadata.
+
+    Fail-closed on a corrupted index; serialized across processes by a lock file.
+    """
     if not _is_enabled() or tag is None:
         return None
     did = str(doc_id or "").strip()
     if not did:
         raise ValueError("doc_id is required")
-    entries = load_memory_index(ops_dir)
+    fp = _index_path(ops_dir)
+    fp.parent.mkdir(parents=True, exist_ok=True)
     rec = {
         "doc_id": did,
         "title": str(title or "")[:140],
@@ -68,12 +97,23 @@ def upsert_memory_tag(
         "confidence": round(float(tag.confidence), 4),
         "advisory_only": True,
     }
-    entries[did] = rec
-    fp = _index_path(ops_dir)
-    fp.parent.mkdir(parents=True, exist_ok=True)
-    tmp = fp.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps({"entries": entries}, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(fp)
+    with file_lock(fp.with_name(fp.name + ".lock")):
+        entries = load_memory_index(ops_dir, strict=True)
+        entries[did] = rec
+        tmp = fp.with_name(f".{fp.name}.{os.getpid()}.{uuid.uuid4().hex[:10]}.tmp")
+        payload = json.dumps({"entries": entries}, ensure_ascii=False, indent=2)
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(payload)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, fp)
+        finally:
+            if tmp.exists():
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
     return rec
 
 

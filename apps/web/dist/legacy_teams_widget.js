@@ -1,4 +1,4 @@
-/* TrueMem legacy teams widget v3 (TK-B8B00C).
+/* TrueMem legacy teams widget v3.
  * Target: apps/web/public/legacy_teams_widget.js (served as /legacy_teams_widget.js).
  * Same-origin session only: GET /v1/teams, GET /api/bots/all, POST /v1/teams, /v1/teams/delete, /v1/bots/rename. */
 (function () {

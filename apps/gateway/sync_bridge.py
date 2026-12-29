@@ -241,6 +241,13 @@ def dispatch_v1_http(
         dapp = DailyReportsGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
         extra = [(b"x-truemem-actor", str(web_user or "owner").encode("utf-8"))]
         return _invoke_asgi_sync(dapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
+    if path in ("/v1/bootstrap", "/v1/tickets/page", "/v1/personas/page", "/v1/alumni/page", "/v1/bus/page"):
+        from apps.gateway.bootstrap_http import BootstrapGatewayApp
+
+        is_owner = (not is_bot_token) or (str(web_user).lower() == "boss")
+        bapp = BootstrapGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
+        extra = [(b"x-truemem-role", (b"owner" if is_owner else b"worker"))]
+        return _invoke_asgi_sync(bapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
     if path.startswith("/v1/alumni"):
         from apps.gateway.alumni_http import AlumniGatewayApp
 
