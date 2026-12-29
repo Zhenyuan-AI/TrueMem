@@ -1,6 +1,6 @@
-# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.9.0）
+# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.10.0）
 
-- **状态**：已完成并上线 `v6.9.0`（多项目通用受控发行与外部用户视角内测闭环中枢：① 新增 `scripts/build_release_bundle.py` 与 `release_manifest.json`，支持任意项目构建零凭据 `.tar.gz` 干净发行包并校验 SHA-256；② 新增 `plugins/org_proactive/release_installer_tpl.py` 与 `plugins/org_proactive/release_hub.py` 并挂载 `/v1/releases/<project_id>/{latest, download/<ver>, install.sh, update.sh, announce}`，私有仓项目无需分发 GitHub PAT 即可凭现有 Bearer Token 一键拉包安装/无损升级并按项目自定义测试维度 0-Token 分派非重叠实测单；③ 新增 `plugins/org_proactive/release_feedback_digest.py` 生成按 `(project_id, version)` 隔离的去重《待修总包》，仅将异人独立复现确认的真缺陷幂等同步至对应项目的 GitHub Issues）
+- **状态**：已完成并上线 `v6.10.0`（ORCA Milestone 2 三通道通讯中心 + 商业组织治理与前端闭环修复：① 新增 `plugins/org_proactive/personal_transfer.py` 与 `apps/gateway/transfer_http.py` 开放 `/v1/personal-transfer*` 管理员私有跨设备原样传输通道，100% 不打码支持文本/邮箱/截图/文件且 Bot 零权限隔离；② 新增 `apps/web/public/personal_transfer_widget.js` 将通讯抽屉升级为「我的传输助手（默认）」+「团队群聊（单行横滑头像 + 自动工单回执过滤）」双 Tab；③ 修复任务大厅搜索无匹配空状态提示与工位「远程员工(MCP)」折叠收起/展开交互；④ 同步合入通用部门编组、按职能抽检发版与历史档案导出及开源分发流水线）
 - **本轮目标**：在不改动下游 30 分钟轮询、同伴派子单、子仓 `handover/`、TBP v1 总线唤醒与 `[R-036]` 互审闭环的前提下，持续推进 TrueMem v7.0 单仓新区（`core/` + `plugins/` + `apps/`）八大器官插件落地，保持 29 项 MCP 工具面稳定与商业零硬编码治理。
 - **已完成**：
   - **Tier-0 无损双轨库 (`knowledge/lossless_archive.db`)**：**305.39 MB**（原始 3.10 GB 压缩去重），含 **2,173+** 条会话、**68,249+** 条无损脱敏原文消息、**108,168+** 条 6 工具结构化轨迹（**1,910** 处真实报错）、**834** 条文件断点游标；二次真增量耗时 **3.2~7.1s**；全库隐私审计 **0 泄漏**；CJK 2 字 FTS5 毫秒级检索命中。

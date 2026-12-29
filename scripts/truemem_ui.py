@@ -10308,7 +10308,7 @@ async function removeCustomConnectorDir(dirPath) {
   setInterval(silentHeartbeatRefresh, 60000);
 })();
 </script>
-<link rel="stylesheet" href="/mobile_responsive_patch.css"><script src="/legacy_teams_widget.js" defer></script><script src="/task_hall_person_panel.js" defer></script><script src="/bots_view_compact.js" defer></script><script src="/department_manager_widget.js" defer></script>
+<link rel="stylesheet" href="/mobile_responsive_patch.css"><script src="/legacy_teams_widget.js" defer></script><script src="/task_hall_person_panel.js" defer></script><script src="/bots_view_compact.js" defer></script><script src="/department_manager_widget.js" defer></script><script src="/personal_transfer_widget.js" defer></script>
 </body>
 </html>
 """
@@ -10530,7 +10530,7 @@ def make_handler(backend: TrueMemBackend) -> type[BaseHTTPRequestHandler]:
                     self._security_headers()
                     self.end_headers()
                     return
-                if path in ("/console", "/ade", "/legacy_teams_widget.js", "/task_hall_person_panel.js", "/bots_view_compact.js", "/department_manager_widget.js", "/mobile_responsive_patch.css") or path.startswith("/assets/"):
+                if path in ("/console", "/ade", "/legacy_teams_widget.js", "/task_hall_person_panel.js", "/bots_view_compact.js", "/department_manager_widget.js", "/personal_transfer_widget.js", "/mobile_responsive_patch.css") or path.startswith("/assets/"):
                     root_dir = Path(__file__).resolve().parent.parent
                     if str(root_dir) not in sys.path:
                         sys.path.insert(0, str(root_dir))

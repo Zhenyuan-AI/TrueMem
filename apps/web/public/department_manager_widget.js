@@ -221,14 +221,54 @@
     btns.insertBefore(b, btns.firstChild);
   }
 
+  function attachMcpFold() {
+    var grid = document.getElementById('botsPairedGrid');
+    var sec = grid ? grid.closest('section') : null;
+    var head = sec ? sec.firstElementChild : null;
+    if (!sec || !head || document.getElementById('tmMcpCollapseBtn')) return;
+    head.style.cursor = 'pointer';
+    head.style.userSelect = 'none';
+    var arrow = document.createElement('button');
+    arrow.type = 'button';
+    arrow.id = 'tmMcpCollapseBtn';
+    arrow.setAttribute('aria-expanded', 'true');
+    arrow.setAttribute('aria-label', '收起或展开远程员工列表');
+    arrow.style.cssText = 'border:1px solid var(--outline,#d5d8de);background:var(--surface,#fff);color:var(--ink,#1f2328);border-radius:8px;padding:2px 8px;font-size:12px;cursor:pointer;margin-left:8px;';
+    arrow.textContent = '▾ 收起';
+    var h2 = head.querySelector('h2');
+    if (h2) {
+      var wrap = document.createElement('div');
+      wrap.style.cssText = 'display:flex;align-items:center;gap:4px;';
+      h2.parentNode.insertBefore(wrap, h2);
+      wrap.appendChild(h2);
+      wrap.appendChild(arrow);
+    } else {
+      head.appendChild(arrow);
+    }
+    var toggle = function (ev) {
+      if (ev) ev.stopPropagation();
+      var next = sec.getAttribute('data-mcp-collapsed') !== '1';
+      sec.setAttribute('data-mcp-collapsed', next ? '1' : '0');
+      arrow.setAttribute('aria-expanded', next ? 'false' : 'true');
+      arrow.textContent = next ? '▸ 展开' : '▾ 收起';
+      Array.prototype.forEach.call(sec.children, function (ch) {
+        if (ch !== head) ch.style.display = next ? 'none' : '';
+      });
+    };
+    arrow.addEventListener('click', toggle);
+    head.addEventListener('click', toggle);
+  }
+
   function boot() {
     injectStyle();
     attachButton();
+    attachMcpFold();
     var tries = 0;
     var timer = setInterval(function () {
       attachButton();
+      attachMcpFold();
       tries += 1;
-      if (document.getElementById('tmDeptMgrTriggerBtn') || tries > 20) clearInterval(timer);
+      if ((document.getElementById('tmDeptMgrTriggerBtn') && document.getElementById('tmMcpCollapseBtn')) || tries > 20) clearInterval(timer);
     }, 250);
   }
 

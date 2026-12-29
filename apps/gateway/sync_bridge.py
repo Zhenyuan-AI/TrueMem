@@ -259,6 +259,13 @@ def dispatch_v1_http(
         dapp = DepartmentsGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
         extra = [(b"x-truemem-role", role.encode("utf-8"))]
         return _invoke_asgi_sync(dapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
+    if path.startswith("/v1/personal-transfer"):
+        from apps.gateway.transfer_http import PersonalTransferGatewayApp
+
+        is_owner = (not is_bot_token) or (str(web_user).lower() == "boss")
+        tapp = PersonalTransferGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
+        extra = [(b"x-truemem-role", (b"owner" if is_owner else b"worker"))]
+        return _invoke_asgi_sync(tapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
     if path.startswith("/v1/releases"):
         from apps.gateway.releases_http import ReleasesGatewayApp
 
@@ -307,7 +314,7 @@ def dispatch_v1_http(
 def resolve_web_asset(root_dir: Path, url_path: str) -> tuple[Path, str] | None:
     """Safely resolve /console, /ade, /legacy_teams_widget.js, or /assets/* (blocks traversal)."""
     clean = str(url_path or "").split("?", 1)[0].rstrip("/")
-    if clean in ("/legacy_teams_widget.js", "/task_hall_person_panel.js", "/bots_view_compact.js", "/department_manager_widget.js", "/mobile_responsive_patch.css"):
+    if clean in ("/legacy_teams_widget.js", "/task_hall_person_panel.js", "/bots_view_compact.js", "/department_manager_widget.js", "/personal_transfer_widget.js", "/mobile_responsive_patch.css"):
         fname = clean[1:]
         mime = _SAFE_MIME[".css"] if fname.endswith(".css") else _SAFE_MIME[".js"]
         for cand in (

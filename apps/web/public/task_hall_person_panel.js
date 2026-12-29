@@ -64,16 +64,44 @@
   function applySearch() {
     var q = key(state.query), list = document.querySelector(LIST), cards = document.querySelectorAll(LIST + ' > *');
     var exactCard = null;
+    var visibleCount = 0;
     Array.prototype.forEach.call(cards, function (card) {
+      if (card.id === 'tmTaskSearchEmpty') return;
       var id = card.getAttribute('data-ticket-card') || '';
       var idKey = key(id);
       var hay = state.index[id] || key(card.textContent);
       var hit = !q || hay.indexOf(q) !== -1;
       card.style.display = hit ? '' : 'none';
+      if (hit) visibleCount += 1;
       if (q && idKey && idKey === q) exactCard = card;
     });
     if (exactCard && list && list.firstChild !== exactCard) {
       list.insertBefore(exactCard, list.firstChild);
+    }
+    if (list) {
+      var emptyEl = document.getElementById('tmTaskSearchEmpty');
+      if (q && visibleCount === 0) {
+        if (!emptyEl) {
+          emptyEl = el('div', 'tm-task-search-empty');
+          emptyEl.id = 'tmTaskSearchEmpty';
+          emptyEl.style.cssText = 'padding:22px 16px;text-align:center;border:1px dashed var(--outline,#d5d8de);border-radius:12px;background:var(--surface,#fff);color:var(--ink-variant,#6b6255);font-size:13px;display:flex;flex-direction:column;align-items:center;gap:8px;';
+          list.appendChild(emptyEl);
+        }
+        emptyEl.textContent = '';
+        emptyEl.appendChild(el('div', '', '未找到与「' + norm(state.query) + '」匹配的工单'));
+        var clr = el('button', 'pill-btn pill-outline', '清空搜索');
+        clr.type = 'button';
+        clr.style.cssText = 'padding:4px 12px;font-size:12px;';
+        clr.addEventListener('click', function () {
+          state.query = '';
+          if (state.search) state.search.value = '';
+          applySearch();
+        });
+        emptyEl.appendChild(clr);
+        emptyEl.style.display = 'flex';
+      } else if (emptyEl) {
+        emptyEl.style.display = 'none';
+      }
     }
   }
   function mountSearch() {
