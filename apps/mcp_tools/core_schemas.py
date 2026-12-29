@@ -26,7 +26,7 @@ CORE_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "archive_report_issue",
-        "description": "【异常与卡点直报老板通道】遇到权限不足、外部风控、工具报错或需老板拍板决策时调用，自动生成高优异常单直达老板任务大厅顶部红区。",
+        "description": "【分层异常与拍板上报通道】遇到卡点或异常时调用：涉及 L2 老板边界（付费/删库/外部账号/方向拍板）、severity=urgent/critical 或由协调席本人发起上报时直达老板任务大厅顶部红区（needs_boss）；普通 L1 技术/镜像/权限问题自动分流至协调席统筹处理（避免自环）。",
         "inputSchema": {
             "type": "object",
             "properties": {

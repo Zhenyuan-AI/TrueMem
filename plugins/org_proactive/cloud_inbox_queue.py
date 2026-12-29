@@ -171,7 +171,9 @@ def poll_cloud_dev_inbox(ops_dir: Path) -> dict[str, Any]:
             and creator_low in triagers
             and not _is_l2_gated(t)
         )
-        if tref.startswith("#BUG") and (_is_peer_verified_bug(t) or is_triaged_open_bug):
+        res_txt = str(t.get("result") or "")
+        already_fixed_done = st == "done" and any(k in res_txt for k in ("已修复", "已闭环", "已上线", "已同步公开开源仓"))
+        if tref.startswith("#BUG") and not already_fixed_done and (_is_peer_verified_bug(t) or is_triaged_open_bug):
             pid = _infer_project_id(t, known_projects)
             fp = _bug_fingerprint(pid, str(t.get("title") or ""))
             ikey = f"bug:{pid}:{fp}"

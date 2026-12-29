@@ -1026,12 +1026,10 @@ def _attach_execution_directive(t: dict) -> dict:
     )
     if not isinstance(out.get("origin_trust"), dict):
         raw_blob = f"{out.get('title') or ''} {out.get('status_text') or ''} {out.get('goal') or ''}"
-        out["origin_trust"] = provenance_auth.evaluate_origin_trust(
-            OPS,
-            actor=str(out.get("created_by") or "api"),
-            raw_text=raw_blob,
-            owner_stamp=out.get("owner_stamp") if isinstance(out.get("owner_stamp"), dict) else None,
-        )
+        out["origin_trust"] = provenance_auth.evaluate_origin_trust(OPS, actor=str(out.get("created_by") or "api"), raw_text=raw_blob, owner_stamp=out.get("owner_stamp") if isinstance(out.get("owner_stamp"), dict) else None)
+    from plugins.org_proactive.ticket_governance_guard import enforce_origin_trust_directive
+    tier, standing, _ = enforce_origin_trust_directive(out["origin_trust"], tier, standing)
+    out["risk_tier"], out["standing_approval"] = tier, standing
     if st in ("open", "in_progress", "needs_boss"):
         out["workflow_hint"] = (
             "standard_read_archive_review"
@@ -1363,6 +1361,8 @@ def create_ticket(
     st_init = str(initial_state or "open").strip().lower()
     if st_init not in VALID_TICKET_STATES:
         st_init = "open"
+    from plugins.org_proactive.ticket_governance_guard import enforce_initial_ticket_state
+    st_init, _ = enforce_initial_ticket_state(origin_meta, st_init)
     if not to_c or not title_c or not goal_c or not acc_c:
         raise ValueError("to / title / goal / acceptance 均为必填项")
 
@@ -2712,7 +2712,8 @@ def get_my_work(agent: str) -> dict:
         "connected_peer_work": peer_work,
         "my_space": {"sessions": my_sessions, "recent_documents": docs[:5], "workspace_files": my_ws_info},
         "hot_rules_updated": hr_upd,
-        "hot_rules_stale": hr_stale,
+        "hot_rules_stale": bool(hr_stale or __import__("plugins.org_proactive.rules_sync", fromlist=["check_agent_rules_sync"]).check_agent_rules_sync(OPS, agent).get("rules_stale")),
+        "rules_sync": __import__("plugins.org_proactive.rules_sync", fromlist=["check_agent_rules_sync"]).check_agent_rules_sync(OPS, agent),
         "supreme_rule": SUPREME_DIRECTIVE,
         "workflow_rule": "领活请看 my_open_tickets / my_review_tickets / ecology_hint.slice_pool_tickets；群内同事 @你 的触发协作请看 pending_triggers；同伴接力调 bus_send，母单领片/交片调 org_manage_collab，演化自身画像与团队契约调 org_update_persona / org_propose_or_vote；发现母仓系统缺陷可调 archive_create_ticket(to='coordinator')；需主人拍板调 archive_report_issue。",
     }
@@ -2737,7 +2738,7 @@ def report_issue(
         sev = "high"
     rel_id = str(related_ticket_id or "").strip()[:32]
     from apps.gateway.issue_router import route_reported_issue
-    r_to, r_st, r_goal, r_acc = route_reported_issue(title_c, detail_c, coordinator_handle=workspace_fs.resolve_coordinator_recipient(OPS, fallback="coordinator"))
+    r_to, r_st, r_goal, r_acc = route_reported_issue(title_c, detail_c, coordinator_handle=workspace_fs.resolve_coordinator_recipient(OPS, fallback="coordinator"), reporter_handle=ag, severity=sev)
     t = create_ticket(
         created_by=ag, to=r_to, title=f"【员工上报 · {ag}】{title_c}"[:120],
         status_text=_clip_ellipsis(detail_c, 800), goal=r_goal, acceptance=r_acc,
@@ -4559,6 +4560,7 @@ def call(name: str, args: dict, agent: str = "api", *, public_base_url: str = ""
         return False, f"forbidden: missing scope {req_scope}"
     try:
         if name == "archive_get_hot_rules":
+            __import__("plugins.org_proactive.rules_sync", fromlist=["record_rules_ack"]).record_rules_ack(OPS, agent)
             return True, hot_rules() or "暂无热规则"
         if name == "archive_get_brief":
             return True, brief()["content"] or "暂无简报"
@@ -5096,6 +5098,12 @@ class Handler(BaseHTTPRequestHandler):
             self._security_headers()
             self.end_headers()
             self.wfile.write(body)
+            return False
+        from plugins.org_proactive.token_audience_guard import verify_token_audience
+        aud_ok, aud_reason = verify_token_audience(presented, expected_origin=self._public_origin(), public_url=os.environ.get("TRUEMEM_PUBLIC_URL", ""), oauth_state=_load_oauth_unlocked())
+        if not aud_ok:
+            append_audit("auth_aud_rejected", ip=self._client_ip(), path=u_path, status=401, detail=aud_reason)
+            self._json(401, {"error": "unauthorized", "reason": aud_reason, "hint": "令牌受众(aud)与当前 MCP 服务不匹配"})
             return False
         if TOKEN and _const_eq(presented, TOKEN):
             self.agent = "master"

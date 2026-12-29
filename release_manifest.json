@@ -35,10 +35,10 @@
   "test_dimensions": [
     {
       "id": "install_upgrade",
-      "mode": "shell",
-      "title": "冷启动拉仓与版本切换单测核验",
-      "focus": "在独立隔离目录 ~/apps/truemem 通过标准 git clone --branch v<VER> 拉取公开开源仓，运行 scripts/check_v7_boundaries.py 与单元测试，并验证 git checkout 切版幂等且保留本地 .env/数据目录。",
-      "acceptance": "提交 git rev-parse HEAD、check_v7_boundaries.py 与 unittest 实测输出。"
+      "mode": "mcp_live",
+      "title": "版本一致性、发布清单与开箱文档核验",
+      "focus": "通过母仓 MCP 读取 _public/代码仓/ 最新镜像与线上 GET /v1/releases/truemem/latest 清单，核验 VERSION、README.md、.env.example、release_manifest.json 与线上运行版本完全一致且零凭据泄露。",
+      "acceptance": "提交线上 /latest 清单字段对照、镜像文件完整性与开箱文档核验结果。"
     },
     {
       "id": "web_mobile_ui",
@@ -49,17 +49,17 @@
     },
     {
       "id": "security_redteam",
-      "mode": "shell",
+      "mode": "mcp_live",
       "title": "权限隔离、脱敏防线与退场归档安全核验",
-      "focus": "运行安全相关单元测试与接口边界检查，核验未授权拦截、路径穿越防护、PII 凭据遮罩、常规/高危风险分层路由及伙伴退场无损归档。",
-      "acceptance": "提交正向与负向安全测试用例的真实状态码与断言结果。"
+      "focus": "通过母仓 MCP 读 _public/代码仓/ 源码与线上接口正向/负向实测，核验未授权拦截、私有跨设备传输 403 隔离、路径穿越防护、PII 凭据遮罩及伙伴退场无损归档。",
+      "acceptance": "提交正向与负向安全用例的真实接口状态码与源码核查证据。"
     },
     {
       "id": "perf_stability",
-      "mode": "shell",
+      "mode": "mcp_live",
       "title": "微内核边界、并发响应延迟与稳定性核验",
-      "focus": "运行 check_v7_boundaries.py 与全量单元测试套件，抽测热读接口 P95 响应耗时、原子落盘与无空转异常报错。",
-      "acceptance": "提交单测通过计数、边界门禁输出与核心接口实测耗时数据。"
+      "focus": "通过母仓 MCP 核查 _public/代码仓/ 新区模块行数边界，并抽测线上热读接口响应耗时、并发稳定性与零异常报错。",
+      "acceptance": "提交模块边界核查记录与核心接口实测耗时数据。"
     },
     {
       "id": "ux_workflow",

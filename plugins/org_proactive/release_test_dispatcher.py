@@ -210,7 +210,7 @@ def _append_ticket_and_bus(
             intent="request",
             topic=f"[{project_id} v{version}] 实测工单 {tk_id} ({dimension_id})",
             message=(
-                f"事项：{project_id} v{version} 外部用户视角下载实测（维度：{dimension_id}，工单 {tk_id}）。"
+                f"事项：{project_id} v{version} 零审批实盘与源码镜像核验（维度：{dimension_id}，工单 {tk_id}）。"
                 f"目标：{goal[:180]} 验收：{acceptance[:140]}"
             ),
             known_members=all_members,
