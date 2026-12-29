@@ -1,6 +1,6 @@
-# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.13.0）
+# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.13.1）
 
-- **状态**：已完成并上线 `v6.13.0`（全量修复云端伙伴实测暴露的 5 类高优网关/镜像/性能缺陷：① 新增 `core/env_loader.py` 让 `truemem_ui.py` 与 `mcp_http_server.py` 启动自动加载 `.env` 且不覆盖显式环境变量；② 修正 JSON-RPC 未知方法返回标准 `-32601`、未知 `POST /api/v1/*` 及 `PUT`/`DELETE` 返回 JSON `405`、路径穿越返回 `400`、`truemem_ui.py` 代理端口改读 `TRUEMEM_MCP_LOCAL_PORT`；③ 修复 `pr_pipeline.py` 与 `deploy.yml` 使 `.env.example`、`README.md` 与最新 `/ade` 构建产物零残留同步至 `_public/代码仓/`，并在 `workspace_fs.py` 允许只读白名单模板文件，不再把 `.env.example` 误判为无权读取；④ 新增 `apps/gateway/my_work_ecology_cache.py` 45s TTL 缓存，将 `archive_get_my_work` 生态画像热读耗时压降至 `<50ms`）
+- **状态**：已完成并上线 `v6.13.1`（收口哨兵首轮直通派发的 3 项实测回归缺陷：① 解决 `.env.example` 中 `TRUEMEM_ENABLE_QA_SANDBOX=0` 被新 `.env` 加载器带入单测导致 2 项 QA 沙箱用例失败的问题，改为默认留空允许 `qa_sandbox_config.json` 显式开启并做好单测环境隔离；② 修复 `workspace_fs.list_workspace`（递归与非递归）、`truemem_ui.mirror_pr_batch` 与 `release_hub._sync_bundle_to_public_mirror` 统一保留 `.env.example` 等安全模板文件与 `.tsx`/`.mjs` 源码，确保 `workspace_list` 与 `_MANIFEST.json` 计数 100% 一致且 `.env` 严格不可见；③ 在 `_public/代码仓/<project>/` 自动生成只读 `_LATEST_RELEASE.json` 供云端 QA 零审批对照 `/latest` 全量字段）
 - **本轮目标**：在不改动下游 30 分钟轮询、同伴派子单、子仓 `handover/`、TBP v1 总线唤醒与 `[R-036]` 互审闭环的前提下，持续推进 TrueMem v7.0 单仓新区（`core/` + `plugins/` + `apps/`）八大器官插件落地，保持 29 项 MCP 工具面稳定与商业零硬编码治理。
 - **已完成**：
   - **Tier-0 无损双轨库 (`knowledge/lossless_archive.db`)**：**305.39 MB**（原始 3.10 GB 压缩去重），含 **2,173+** 条会话、**68,249+** 条无损脱敏原文消息、**108,168+** 条 6 工具结构化轨迹（**1,910** 处真实报错）、**834** 条文件断点游标；二次真增量耗时 **3.2~7.1s**；全库隐私审计 **0 泄漏**；CJK 2 字 FTS5 毫秒级检索命中。

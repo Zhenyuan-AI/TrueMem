@@ -711,7 +711,7 @@ def list_workspace(
     entries = []
     if recursive:
         for p in sorted(cur_dir.rglob("*")):
-            if p.name.startswith("."):
+            if p.name.startswith(".") and not (p.is_file() and p.name.lower() in _SAFE_DOT):
                 continue
             rel_p = p.relative_to(broot).as_posix()
             if hide_private and _is_private_rel_path(rel_p):
@@ -720,7 +720,7 @@ def list_workspace(
             if len(entries) >= 500:
                 break
     else:
-        children = [p for p in cur_dir.iterdir() if not p.name.startswith(".")]
+        children = [p for p in cur_dir.iterdir() if (not p.name.startswith(".")) or (p.is_file() and p.name.lower() in _SAFE_DOT)]
         children.sort(key=lambda p: (0 if p.is_dir() else 1, p.name.lower()))
         for p in children[:300]:
             rel_p = p.relative_to(broot).as_posix()

@@ -127,8 +127,8 @@ def _sync_bundle_to_public_mirror(ops_dir: Path, project_id: str, tar_path: Path
     if dst.exists():
         shutil.rmtree(dst, ignore_errors=True)
     dst.mkdir(parents=True, exist_ok=True)
-    text_exts = {".py", ".md", ".txt", ".json", ".yml", ".yaml", ".toml", ".sh", ".html", ".css", ".js", ".ts", ".example"}
-    count = 0
+    text_exts = {".py", ".md", ".txt", ".json", ".yml", ".yaml", ".toml", ".sh", ".html", ".css", ".js", ".mjs", ".ts", ".tsx", ".example"}
+    mirrored_list: list[str] = []
     try:
         with tarfile.open(tar_path, "r:gz") as tf:
             for m in tf.getmembers():
@@ -139,25 +139,40 @@ def _sync_bundle_to_public_mirror(ops_dir: Path, project_id: str, tar_path: Path
                     continue
                 if rel.name.startswith(".env") and rel.name != ".env.example":
                     continue
-                if rel.suffix.lower() not in text_exts and rel.name not in ("Dockerfile", "LICENSE", "VERSION"):
+                if rel.suffix.lower() not in text_exts and rel.name not in ("Dockerfile", "LICENSE", "VERSION", ".env.example"):
                     continue
                 out_f = dst / Path(*rel.parts)
                 out_f.parent.mkdir(parents=True, exist_ok=True)
                 fobj = tf.extractfile(m)
                 if fobj is not None:
                     out_f.write_bytes(fobj.read())
-                    count += 1
+                    mirrored_list.append(rel.as_posix())
+        mirrored_list.sort()
         _atomic_write_json(dst / "_MANIFEST.json", {
             "project_id": project_id,
             "version": record.get("version"),
             "sha256": record.get("sha256"),
             "repo": record.get("repo"),
-            "mirrored_files": count,
+            "mirrored_files": len(mirrored_list),
+            "files": mirrored_list,
             "mirrored_at": _now_cst(),
         })
+        _atomic_write_json(dst / "_LATEST_RELEASE.json", {
+            "project_id": project_id,
+            "display_name": record.get("display_name") or project_id,
+            "repo": record.get("repo") or "",
+            "public_git_url": record.get("public_git_url") or "",
+            "version": record.get("version") or "",
+            "sha256": record.get("sha256") or "",
+            "bundle_filename": record.get("bundle_filename") or "",
+            "published_at": record.get("published_at") or _now_cst(),
+            "entry_health_cmd": record.get("entry_health_cmd") or "",
+            "test_command": record.get("test_command") or "",
+            "test_dimensions": record.get("test_dimensions") or [],
+        })
     except Exception:
-        return count
-    return count
+        return len(mirrored_list)
+    return len(mirrored_list)
 
 
 def register_release_bundle(

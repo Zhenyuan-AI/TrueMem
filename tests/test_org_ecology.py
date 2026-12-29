@@ -476,11 +476,16 @@ class TestOrgEcologyAndPlaybooks(unittest.TestCase):
                 self.assertGreaterEqual(up_res["sessions_imported"], 1)
 
                 # 8. v6.7.1 regressions: QA public_base_url header forwarding, strict org/slice validation, search hint, withdraw & event triggers
-                (ops / "qa_sandbox_config.json").write_text('{"enabled": true}', encoding="utf-8")
-                ok_qa_c, qa_json = mhttp.call("archive_get_qa_login_link", {"ttl_minutes": 30}, "worker-1", public_base_url="https://vault.example.org")
-                self.assertTrue(ok_qa_c)
-                qa_parsed = json.loads(qa_json)
-                self.assertTrue(qa_parsed["sso_url"].startswith("https://vault.example.org/qa-sso?ticket="))
+                orig_qa_env2 = os.environ.pop("TRUEMEM_ENABLE_QA_SANDBOX", None)
+                try:
+                    (ops / "qa_sandbox_config.json").write_text('{"enabled": true}', encoding="utf-8")
+                    ok_qa_c, qa_json = mhttp.call("archive_get_qa_login_link", {"ttl_minutes": 30}, "worker-1", public_base_url="https://vault.example.org")
+                    self.assertTrue(ok_qa_c)
+                    qa_parsed = json.loads(qa_json)
+                    self.assertTrue(qa_parsed["sso_url"].startswith("https://vault.example.org/qa-sso?ticket="))
+                finally:
+                    if orig_qa_env2 is not None:
+                        os.environ["TRUEMEM_ENABLE_QA_SANDBOX"] = orig_qa_env2
 
                 # Non-string / overlong persona & reserved role privilege escalation block
                 ok_bad_p, _ = mhttp.call("org_update_persona", {"persona_summary": 123}, "worker-1")

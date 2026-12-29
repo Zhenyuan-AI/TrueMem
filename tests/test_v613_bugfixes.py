@@ -85,6 +85,56 @@ class TestV613Bugfixes(unittest.TestCase):
                     ws, ops, viewer="qa-bot", rel_path="代码仓/demo/.env", target_bot="_public"
                 )
 
+            # Both non-recursive and recursive list_workspace MUST include .env.example and exclude .env
+            (ws / "_public" / "代码仓" / "demo" / ".env").write_text("SECRET=1\n", encoding="utf-8")
+            for rec_flag in (False, True):
+                listed = workspace_fs.list_workspace(
+                    ws, ops, viewer="qa-bot", target_bot="_public", folder="代码仓/demo", recursive=rec_flag
+                )
+                names = {e["name"] for e in listed["entries"]}
+                self.assertIn(".env.example", names)
+                self.assertNotIn(".env", names)
+
+    def test_release_hub_mirror_writes_latest_release_and_lists_env_example_and_tsx(self) -> None:
+        import io
+        import json
+        import tarfile
+        from plugins.org_proactive.release_hub import _sync_bundle_to_public_mirror
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ops = root / "ops_memory"
+            ws = root / "workspaces"
+            ops.mkdir()
+            ws.mkdir()
+            tar_p = root / "bundle.tar.gz"
+            with tarfile.open(tar_p, "w:gz") as tf:
+                for name, body in (
+                    (".env.example", b"TRUEMEM_UI_PORT=8765\n"),
+                    (".env", b"TOP_SECRET=1\n"),
+                    ("apps/web/src/ade/CommsView.tsx", b"export function CommsView() { return null }\n"),
+                    ("VERSION", b"6.13.1\n"),
+                ):
+                    ti = tarfile.TarInfo(name=name)
+                    ti.size = len(body)
+                    tf.addfile(ti, io.BytesIO(body))
+            cnt = _sync_bundle_to_public_mirror(
+                ops,
+                "truemem",
+                tar_p,
+                {"version": "6.13.1", "sha256": "deadbeef", "repo": "org/repo", "test_dimensions": [{"id": "install_upgrade"}]},
+            )
+            self.assertEqual(cnt, 3)
+            mirror_dir = ws / "_public" / "代码仓" / "truemem"
+            manifest = json.loads((mirror_dir / "_MANIFEST.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["mirrored_files"], 3)
+            self.assertIn(".env.example", manifest["files"])
+            self.assertIn("apps/web/src/ade/CommsView.tsx", manifest["files"])
+            self.assertNotIn(".env", manifest["files"])
+            latest = json.loads((mirror_dir / "_LATEST_RELEASE.json").read_text(encoding="utf-8"))
+            self.assertEqual(latest["version"], "6.13.1")
+            self.assertEqual(latest["sha256"], "deadbeef")
+
     def test_pr_pipeline_mirror_includes_env_example_not_secret_env(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td) / "repo"

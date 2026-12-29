@@ -2905,7 +2905,7 @@ class TrueMemBackend:
             keep_paths: set[str] = set()
             for rel, content in files.items():
                 rel_s = wfs.normalize_rel_path(str(rel), allow_empty=False)
-                if any(seg.startswith(".") for seg in rel_s.split("/")):
+                if wfs._is_private_rel_path(rel_s):
                     continue
                 keep_paths.add(rel_s)
                 cleaned, _ = prp._sanitize_mirror_content(str(content or ""))

@@ -37,8 +37,8 @@
       "id": "install_upgrade",
       "mode": "mcp_live",
       "title": "版本一致性、发布清单与开箱文档核验",
-      "focus": "通过母仓 MCP 读取 _public/代码仓/ 最新镜像与线上 GET /v1/releases/truemem/latest 清单，核验 VERSION、README.md、.env.example、release_manifest.json 与线上运行版本完全一致且零凭据泄露。",
-      "acceptance": "提交线上 /latest 清单字段对照、镜像文件完整性与开箱文档核验结果。"
+      "focus": "通过母仓 MCP 读取 _public/代码仓/truemem/ 最新镜像及 _LATEST_RELEASE.json、_MANIFEST.json，核验 VERSION、README.md、.env.example、release_manifest.json 与线上 MCP server_version 完全一致且零凭据泄露。",
+      "acceptance": "提交 _LATEST_RELEASE.json 清单字段对照、镜像文件完整性（含 .env.example）与开箱文档核验结果。"
     },
     {
       "id": "web_mobile_ui",

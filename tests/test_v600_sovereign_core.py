@@ -851,17 +851,22 @@ class TestV600SovereignCore(unittest.TestCase):
                 self.assertIn("[R-036]", hr_txt)
                 self.assertIn("[R-037]", hr_txt)
                 # v6.5.6 / v6.7.0 regression: archive_get_qa_login_link requires explicit opt-in & issues valid 2h sandbox SSO ticket without plaintext temp_password
-                (ops / "qa_sandbox_config.json").write_text('{"enabled": true}', encoding="utf-8")
-                qa_info = mhttp.issue_qa_sandbox_ticket("muse-2", ttl_minutes=120, public_base_url="https://vault.example.com")
-                self.assertTrue(qa_info["ok"])
-                self.assertNotIn("temp_password", qa_info)
-                self.assertEqual(qa_info["qa_username"], "qa_muse-2")
-                self.assertEqual(qa_info["role"], "qa_sandbox")
-                self.assertIn("/qa-sso?ticket=", qa_info["sso_url"])
-                tk_val = qa_info["sso_url"].split("ticket=", 1)[1]
-                ok_sso, sso_u = backend.verify_qa_sso_ticket(tk_val)
-                self.assertTrue(ok_sso)
-                self.assertEqual(sso_u, "qa_muse-2")
+                orig_qa_env = os.environ.pop("TRUEMEM_ENABLE_QA_SANDBOX", None)
+                try:
+                    (ops / "qa_sandbox_config.json").write_text('{"enabled": true}', encoding="utf-8")
+                    qa_info = mhttp.issue_qa_sandbox_ticket("muse-2", ttl_minutes=120, public_base_url="https://vault.example.com")
+                    self.assertTrue(qa_info["ok"])
+                    self.assertNotIn("temp_password", qa_info)
+                    self.assertEqual(qa_info["qa_username"], "qa_muse-2")
+                    self.assertEqual(qa_info["role"], "qa_sandbox")
+                    self.assertIn("/qa-sso?ticket=", qa_info["sso_url"])
+                    tk_val = qa_info["sso_url"].split("ticket=", 1)[1]
+                    ok_sso, sso_u = backend.verify_qa_sso_ticket(tk_val)
+                    self.assertTrue(ok_sso)
+                    self.assertEqual(sso_u, "qa_muse-2")
+                finally:
+                    if orig_qa_env is not None:
+                        os.environ["TRUEMEM_ENABLE_QA_SANDBOX"] = orig_qa_env
                 # v6.7.0 regression: release_rollout respects tenant member_meta boundaries without overwriting connected_bots
                 self.assertIsNone(mhttp.get_visible_workspaces("cloude-1-1"))
                 self.assertEqual(mhttp.get_visible_workspaces("muse-1"), {"muse-1", "_public"})
