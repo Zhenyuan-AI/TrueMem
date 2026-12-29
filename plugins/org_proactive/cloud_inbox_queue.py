@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Zero-Token Cloud-to-Local R&D Direct Inbox Queue
+(plugins/org_proactive/cloud_inbox_queue.py).
+
+Collects two classes of actionable upstream R&D items from `ops_memory/tickets.json`
+without invoking any LLM:
+1. Owner phone-chat feature/improvement ideas submitted via any cloud partner
+   (`ticket_ref` starting with `#IDEA`, `#REQ`, or `#FEAT`, excluding L2/owner-gated items);
+2. Peer-verified release defects (`#BUG-<PROJECT>*` that passed independent reproduction).
+
+Groups unacknowledged items by `project_id` for deterministic routing to local dedicated
+developer windows, and records delivery acknowledgements in `ops_memory/cloud_inbox_cursor.json`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from plugins.org_proactive.release_feedback_digest import _bug_fingerprint, _is_peer_verified_bug
+from plugins.org_proactive.release_hub import list_release_projects
+
+_CST = timezone(timedelta(hours=8))
+_IDEA_PREFIXES = ("#IDEA", "#REQ", "#FEAT")
+
+
+def _now_cst() -> str:
+    return datetime.now(_CST).strftime("%Y-%m-%d %H:%M:%S +08:00")
+
+
+def _load_json(path: Path, default: Any) -> Any:
+    if not path.is_file():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def _atomic_write_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=path.stem + ".", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _infer_project_id(ticket: dict[str, Any], known_projects: dict[str, dict[str, Any]]) -> str:
+    explicit = str(ticket.get("project_id") or "").strip().lower()
+    if explicit and re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,39}", explicit):
+        return explicit
+
+    tref = str(ticket.get("ticket_ref") or "").strip().upper()
+    m = re.match(r"^#(?:IDEA|REQ|FEAT|BUG)-([A-Z0-9_-]+?)(?:-V[0-9A-Z._+-]+)?$", tref)
+    if m:
+        cand = m.group(1).strip().lower()
+        if cand in known_projects or re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,39}", cand):
+            return cand
+
+    hay = f"{ticket.get('title', '')} {ticket.get('goal', '')} {ticket.get('status_text', '')}".lower()
+    for pid, pinfo in known_projects.items():
+        dname = str(pinfo.get("display_name") or "").lower()
+        if pid != "truemem" and (pid in hay or (dname and dname in hay)):
+            return pid
+    if "truesight" in hay or "真瞳" in hay or "search_mcp" in hay:
+        return "truesight"
+    return "truemem"
+
+
+def _is_l2_gated(ticket: dict[str, Any]) -> bool:
+    if bool(ticket.get("needs_boss")):
+        return True
+    st = str(ticket.get("state") or "").strip().lower()
+    if st in ("needs_boss", "blocked"):
+        return True
+    to_low = str(ticket.get("to") or ticket.get("assignee") or "").strip().lower()
+    if to_low in ("boss", "owner", "master"):
+        return True
+    rt = str(ticket.get("risk_tier") or "").strip().lower()
+    return any(k in rt for k in ("l2", "boss", "owner"))
+
+
+def _triager_handles(ops_dir: Path) -> set[str]:
+    meta_raw = _load_json(Path(ops_dir) / "member_meta.json", {})
+    members = meta_raw.get("members") if isinstance(meta_raw, dict) and isinstance(meta_raw.get("members"), dict) else (meta_raw if isinstance(meta_raw, dict) else {})
+    out: set[str] = {"owner", "coordinator"}
+    for h, ent in members.items():
+        if not isinstance(ent, dict):
+            continue
+        tier = str(ent.get("tier") or "").strip().lower()
+        caps = {str(c).strip().lower() for c in (ent.get("capabilities") or [])}
+        ftags = {str(f).strip().lower() for f in (ent.get("function_tags") or [])}
+        if tier in ("reviewer", "coordinator", "owner") or "ticket_verifier" in caps or "peer_review_audit" in ftags:
+            out.add(str(h).strip().lower())
+    return out
+
+
+def poll_cloud_dev_inbox(ops_dir: Path) -> dict[str, Any]:
+    """Return unacknowledged `#IDEA-*` requests and peer-verified `#BUG-*` defects grouped by `project_id`."""
+    ops = Path(ops_dir)
+    projs_list = list_release_projects(ops)
+    known_projects = {str(p.get("project_id") or ""): p for p in projs_list if p.get("project_id")}
+    triagers = _triager_handles(ops)
+
+    cursor_raw = _load_json(ops / "cloud_inbox_cursor.json", {"version": 1, "acked": {}})
+    acked_map = cursor_raw.get("acked") if isinstance(cursor_raw, dict) and isinstance(cursor_raw.get("acked"), dict) else {}
+
+    tks_raw = _load_json(ops / "tickets.json", [])
+    tlist = tks_raw.get("tickets") if isinstance(tks_raw, dict) else (tks_raw if isinstance(tks_raw, list) else [])
+
+    by_project: dict[str, list[dict[str, Any]]] = {}
+    bug_dedup: dict[str, dict[str, Any]] = {}
+    item_keys: list[str] = []
+
+    for t in (tlist or []):
+        if not isinstance(t, dict):
+            continue
+        tid = str(t.get("id") or "").strip()
+        if not tid:
+            continue
+        tref = str(t.get("ticket_ref") or "").strip().upper()
+        st = str(t.get("state") or "open").strip().lower()
+
+        # 1. Owner phone-chat idea / requirement tickets (#IDEA-*, #REQ-*, #FEAT-*)
+        if any(tref.startswith(pfx) for pfx in _IDEA_PREFIXES):
+            if st in ("done", "closed", "superseded") or _is_l2_gated(t):
+                continue
+            ikey = f"idea:{tid}"
+            if ikey in acked_map:
+                continue
+            pid = _infer_project_id(t, known_projects)
+            item = {
+                "item_key": ikey,
+                "kind": "owner_idea",
+                "project_id": pid,
+                "ticket_id": tid,
+                "ticket_ref": tref,
+                "submitted_via_bot": str(t.get("created_by") or ""),
+                "title": str(t.get("title") or "").strip(),
+                "summary": str(t.get("status_text") or "").strip()[:800],
+                "goal": str(t.get("goal") or "").strip()[:1000],
+                "acceptance": str(t.get("acceptance") or "").strip()[:600],
+                "priority": str(t.get("priority") or "high"),
+                "created_at": str(t.get("created_at") or ""),
+            }
+            by_project.setdefault(pid, []).append(item)
+            item_keys.append(ikey)
+            continue
+
+        # 2. Peer-verified OR reviewer/coordinator-triaged release defects (#BUG-*)
+        creator_low = str(t.get("created_by") or "").strip().lower()
+        is_triaged_open_bug = (
+            tref.startswith("#BUG")
+            and st in ("open", "in_progress")
+            and creator_low in triagers
+            and not _is_l2_gated(t)
+        )
+        if tref.startswith("#BUG") and (_is_peer_verified_bug(t) or is_triaged_open_bug):
+            pid = _infer_project_id(t, known_projects)
+            fp = _bug_fingerprint(pid, str(t.get("title") or ""))
+            ikey = f"bug:{pid}:{fp}"
+            if ikey in acked_map:
+                continue
+            grp = bug_dedup.get(ikey)
+            if grp is None:
+                grp = {
+                    "item_key": ikey,
+                    "kind": "verified_bug",
+                    "project_id": pid,
+                    "fingerprint": fp,
+                    "version": str(t.get("release_version") or "").strip(),
+                    "ticket_ids": [tid],
+                    "submitted_via_bot": str(t.get("created_by") or ""),
+                    "verified_by": str(t.get("verified_by") or t.get("reviewer") or ""),
+                    "title": str(t.get("title") or "").strip(),
+                    "summary": str(t.get("status_text") or "").strip()[:800],
+                    "goal": str(t.get("goal") or "").strip()[:1000],
+                    "verification_result": str(t.get("result") or "").strip()[:600],
+                    "priority": str(t.get("priority") or "normal"),
+                }
+                bug_dedup[ikey] = grp
+                by_project.setdefault(pid, []).append(grp)
+                item_keys.append(ikey)
+            elif tid not in grp["ticket_ids"]:
+                grp["ticket_ids"].append(tid)
+
+    return {
+        "ok": True,
+        "has_new": len(item_keys) > 0,
+        "total_new": len(item_keys),
+        "project_count": len(by_project),
+        "item_keys": item_keys,
+        "by_project": by_project,
+        "polled_at": _now_cst(),
+    }
+
+
+def ack_cloud_dev_inbox(
+    ops_dir: Path,
+    item_keys: list[str],
+    *,
+    dispatched_by: str = "local_gate",
+) -> dict[str, Any]:
+    """Mark `item_keys` as delivered to local developer windows so subsequent polls skip them."""
+    ops = Path(ops_dir)
+    cursor_p = ops / "cloud_inbox_cursor.json"
+    raw = _load_json(cursor_p, {"version": 1, "acked": {}})
+    if not isinstance(raw, dict) or not isinstance(raw.get("acked"), dict):
+        raw = {"version": 1, "acked": {}}
+
+    now = _now_cst()
+    newly_acked: list[str] = []
+    for k in (item_keys or []):
+        ks = str(k or "").strip()
+        if not ks or len(ks) > 120:
+            continue
+        if ks not in raw["acked"]:
+            newly_acked.append(ks)
+        raw["acked"][ks] = {"acked_at": now, "dispatched_by": str(dispatched_by or "local_gate")[:48]}
+
+    raw["updated_at"] = now
+    _atomic_write_json(cursor_p, raw)
+    return {
+        "ok": True,
+        "newly_acked_count": len(newly_acked),
+        "newly_acked": newly_acked,
+        "total_acked_ledger": len(raw["acked"]),
+        "updated_at": now,
+    }

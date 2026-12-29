@@ -1,0 +1,307 @@
+/* Ultra-minimal Orca-style desktop layout for /ade */
+.ade-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  background: #ffffff;
+  color: #18181b;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+}
+
+.ade-topbar {
+  height: 40px;
+  flex-shrink: 0;
+  background: #f7f7f8;
+  border-bottom: 1px solid #e5e7eb;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  gap: 8px;
+  user-select: none;
+}
+
+.ade-topbar-left, .ade-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ade-icon-btn {
+  border: 0;
+  background: transparent;
+  color: #52525b;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.ade-icon-btn:hover { background: #ebebee; color: #18181b; }
+
+.ade-tab-pill {
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ade-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.ade-left {
+  width: 244px;
+  flex-shrink: 0;
+  background: #f7f7f8;
+  border-right: 1px solid #e5e7eb;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ade-search-wrap { padding: 10px 10px 6px; }
+.ade-search-input {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #e4e4e7;
+  background: #ffffff;
+  font-size: 12px;
+  outline: none;
+}
+.ade-search-input:focus { border-color: #18181b; }
+
+.ade-nav-section { padding: 4px 8px; display: flex; flex-direction: column; gap: 2px; }
+.ade-nav-btn {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: #27272a;
+  padding: 6px 10px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12.5px;
+  text-align: left;
+}
+.ade-nav-btn:hover { background: #ececef; }
+.ade-nav-btn.active { background: #e8e8ec; font-weight: 600; color: #09090b; }
+
+.ade-divider { height: 1px; background: #e5e7eb; margin: 6px 10px; }
+
+.ade-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 8px;
+}
+
+.ade-sec-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  color: #71717a;
+  font-weight: 500;
+}
+
+.ade-bot-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 7px 8px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+.ade-bot-row:hover { background: #ececef; }
+.ade-bot-row.active { background: #e8e8ec; }
+
+.ade-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #27272a;
+  flex-shrink: 0;
+}
+
+.ade-dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+.ade-dot.on { background: #16a34a; }
+.ade-dot.off { background: #a1a1aa; }
+
+.ade-left-footer {
+  padding: 8px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.ade-center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.ade-stage-head {
+  padding: 14px 20px 0;
+  border-bottom: 1px solid #e5e7eb;
+  flex-shrink: 0;
+}
+.ade-stage-title { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
+
+.ade-subtabs { display: flex; gap: 18px; }
+.ade-subtab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 0 2px 8px;
+  font-size: 12.5px;
+  color: #71717a;
+  cursor: pointer;
+}
+.ade-subtab.active { color: #09090b; border-bottom-color: #09090b; font-weight: 600; }
+
+.ade-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ade-table th {
+  text-align: left;
+  padding: 9px 16px;
+  color: #71717a;
+  font-weight: 500;
+  border-bottom: 1px solid #e5e7eb;
+}
+.ade-table td {
+  padding: 10px 16px;
+  border-bottom: 1px solid #f4f4f5;
+  vertical-align: middle;
+}
+.ade-table tr:hover td { background: #fafafa; }
+
+.ade-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #e4e4e7;
+  background: #fafafa;
+  font-size: 11.5px;
+  color: #3f3f46;
+}
+
+.ade-right {
+  width: 296px;
+  flex-shrink: 0;
+  background: #f7f7f8;
+  border-left: 1px solid #e5e7eb;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.ade-rtabs {
+  height: 40px;
+  padding: 0 8px;
+  border-bottom: 1px solid #e5e7eb;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.ade-rtab {
+  border: 0;
+  background: transparent;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #71717a;
+  cursor: pointer;
+}
+.ade-rtab.active { background: #ffffff; border: 1px solid #e4e4e7; color: #09090b; font-weight: 500; }
+
+.ade-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.ade-btn {
+  border: 1px solid #d4d4d8;
+  background: #ffffff;
+  color: #18181b;
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ade-btn:hover { background: #f4f4f5; }
+.ade-btn.primary { background: #18181b; border-color: #18181b; color: #ffffff; }
+.ade-btn.primary:hover { background: #27272a; }
+
+.ade-composer {
+  margin: 0 auto 14px;
+  width: min(680px, calc(100% - 32px));
+  border: 1px solid #d4d4d8;
+  border-radius: 14px;
+  background: #ffffff;
+  padding: 10px 12px;
+}
+.ade-composer textarea {
+  width: 100%;
+  border: 0;
+  outline: none;
+  resize: none;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.ade-statusbar {
+  height: 24px;
+  flex-shrink: 0;
+  background: #f7f7f8;
+  border-top: 1px solid #e5e7eb;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #71717a;
+}
+
+.ade-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 900px) {
+  .ade-right { display: none; }
+}
+@media (max-width: 640px) {
+  .ade-left { width: 200px; }
+}

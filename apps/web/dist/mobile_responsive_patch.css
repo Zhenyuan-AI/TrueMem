@@ -1,0 +1,118 @@
+/* TK-F95E0B: isolated mobile overrides for task hall and communication panel.
+ * Keep this stylesheet outside the frozen legacy UI; host integration is a separate review step.
+ */
+@media (max-width: 768px) {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
+  #chatPanel {
+    left: 0 !important;
+    right: 0 !important;
+    width: auto !important;
+    max-width: 100vw !important;
+    box-sizing: border-box;
+    bottom: calc(58px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  #chatPanelFrame {
+    width: 100%;
+    min-width: 0;
+  }
+
+  #view-tasks,
+  #view-tasks .stage,
+  #view-tasks .conn-col,
+  #taskScheduleList,
+  #taskTicketList {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  #view-tasks .task-filter-bar {
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  #view-tasks .task-filter-bar .pebble {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 calc(50% - 8px);
+    min-height: 44px;
+    padding: 8px 10px;
+    white-space: normal;
+    text-align: center;
+  }
+
+  #view-tasks .task-filter-bar select {
+    flex: 1 1 100%;
+    width: 100% !important;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 44px;
+  }
+
+  #view-tasks button,
+  #view-tasks select,
+  #view-tasks .task-kpi-card,
+  #view-tasks .task-att-pill {
+    min-height: 44px;
+  }
+
+  #view-tasks .task-card,
+  #view-tasks .task-card *,
+  #view-tasks .task-receipt {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  #view-tasks .task-card {
+    padding: 14px;
+  }
+
+  .filmstrip-stage {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .filmstrip-rail,
+  .film-frame,
+  .morning-brief-card {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .film-frame *,
+  .morning-brief-card * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .morning-brief-card {
+    padding: 16px;
+  }
+
+  .morning-brief-card button {
+    min-height: 44px;
+    white-space: normal;
+  }
+
+  .mobile-bottom-nav {
+    height: calc(58px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  body {
+    padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  }
+}

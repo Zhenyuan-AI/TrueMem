@@ -1,0 +1,72 @@
+{
+  "project_id": "truemem",
+  "display_name": "TrueMem Core Hub",
+  "repo": "Zhenyuan-AI/TrueMem",
+  "public_repo": true,
+  "public_git_url": "https://github.com/Zhenyuan-AI/TrueMem.git",
+  "version_file": "VERSION",
+  "entry_health_cmd": "python3 scripts/check_v7_boundaries.py",
+  "test_command": "python3 scripts/check_v7_boundaries.py && python3 -m unittest discover -s tests",
+  "include_paths": [
+    "core",
+    "plugins",
+    "apps",
+    "scripts",
+    "tests",
+    "releases",
+    "templates",
+    "packages",
+    "VERSION",
+    "LICENSE",
+    ".env.example",
+    "AGENTS.md",
+    "STATUS.md",
+    "release_manifest.json"
+  ],
+  "preserve_paths": [
+    ".env",
+    "ops_memory",
+    "knowledge",
+    "vault",
+    "workspaces",
+    "output",
+    "data"
+  ],
+  "test_dimensions": [
+    {
+      "id": "install_upgrade",
+      "mode": "shell",
+      "title": "冷启动拉仓与版本切换单测核验",
+      "focus": "在独立隔离目录 ~/apps/truemem 通过标准 git clone --branch v<VER> 拉取公开开源仓，运行 scripts/check_v7_boundaries.py 与单元测试，并验证 git checkout 切版幂等且保留本地 .env/数据目录。",
+      "acceptance": "提交 git rev-parse HEAD、check_v7_boundaries.py 与 unittest 实测输出。"
+    },
+    {
+      "id": "web_mobile_ui",
+      "mode": "browser",
+      "title": "桌面端与 390px 手机端全视图交互核验",
+      "focus": "在桌面与 390px 手机视口逐页核验任务大厅搜索框与空状态提示、点击成员工作历史抽屉、工位折叠抽屉及零横向溢出。",
+      "acceptance": "提交各视图实测状态码/DOM 核验记录（无浏览器工具须在开头诚实声明前端盲区并改测 /v1/* JSON 契约）。"
+    },
+    {
+      "id": "security_redteam",
+      "mode": "shell",
+      "title": "权限隔离、脱敏防线与退场归档安全核验",
+      "focus": "运行安全相关单元测试与接口边界检查，核验未授权拦截、路径穿越防护、PII 凭据遮罩、常规/高危风险分层路由及伙伴退场无损归档。",
+      "acceptance": "提交正向与负向安全测试用例的真实状态码与断言结果。"
+    },
+    {
+      "id": "perf_stability",
+      "mode": "shell",
+      "title": "微内核边界、并发响应延迟与稳定性核验",
+      "focus": "运行 check_v7_boundaries.py 与全量单元测试套件，抽测热读接口 P95 响应耗时、原子落盘与无空转异常报错。",
+      "acceptance": "提交单测通过计数、边界门禁输出与核心接口实测耗时数据。"
+    },
+    {
+      "id": "ux_workflow",
+      "mode": "browser",
+      "title": "外部真实用户开箱体验与多项目协作闭环评测",
+      "focus": "以首次接触公开仓库的外部开发者视角审视 README/.env.example/安装指引、部门编组与版本体验，指出阻塞上手的摩擦点。",
+      "acceptance": "提交按摩擦等级排序的体验评测报告；若发现可复现缺陷，另建 #BUG-TRUEMEM-V* 结构化缺陷单交异人复现。"
+    }
+  ]
+}

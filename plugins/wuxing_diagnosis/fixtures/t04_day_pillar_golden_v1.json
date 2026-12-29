@@ -1,0 +1,24 @@
+{
+  "version": "1.0",
+  "algorithm_version": "t04-v1.0",
+  "cases": [
+    {"input": "1949-10-01T15:00", "day_boundary": "zi_chu", "effective_date": "1949-10-01", "jdn": 2433191, "index0": 0, "ganzhi": "甲子"},
+    {"input": "2000-01-01T00:30", "day_boundary": "zi_chu", "effective_date": "2000-01-01", "jdn": 2451545, "index0": 54, "ganzhi": "戊午"},
+    {"input": "2024-01-01T00:30", "day_boundary": "zi_chu", "effective_date": "2024-01-01", "jdn": 2460311, "index0": 0, "ganzhi": "甲子"},
+    {"input": "2024-02-29T12:00", "day_boundary": "zi_chu", "effective_date": "2024-02-29", "jdn": 2460370, "index0": 59, "ganzhi": "癸亥"},
+    {"input": "2024-02-04T12:00", "day_boundary": "zi_chu", "effective_date": "2024-02-04", "jdn": 2460345, "index0": 34, "ganzhi": "戊戌"},
+    {"input": "2026-12-25T12:00", "day_boundary": "zi_chu", "effective_date": "2026-12-25", "jdn": 2461400, "index0": 9, "ganzhi": "癸酉"},
+    {"input": "2026-12-26T12:00", "day_boundary": "zi_chu", "effective_date": "2026-12-26", "jdn": 2461401, "index0": 10, "ganzhi": "甲戌"},
+    {"input": "2026-12-26T23:00", "day_boundary": "zi_chu", "effective_date": "2026-12-27", "jdn": 2461402, "index0": 11, "ganzhi": "乙亥"},
+    {"input": "2026-12-26T22:59", "day_boundary": "zi_chu", "effective_date": "2026-12-26", "jdn": 2461401, "index0": 10, "ganzhi": "甲戌"},
+    {"input": "2026-12-27T00:30", "day_boundary": "zi_chu", "effective_date": "2026-12-27", "jdn": 2461402, "index0": 11, "ganzhi": "乙亥"},
+    {"input": "1900-01-01T12:00", "day_boundary": "zi_chu", "effective_date": "1900-01-01", "jdn": 2415021, "index0": 10, "ganzhi": "甲戌"},
+    {"input": "1900-03-01T12:00", "day_boundary": "zi_chu", "effective_date": "1900-03-01", "jdn": 2415080, "index0": 9, "ganzhi": "癸酉"},
+    {"input": "2000-02-29T12:00", "day_boundary": "zi_chu", "effective_date": "2000-02-29", "jdn": 2451604, "index0": 53, "ganzhi": "丁巳"},
+    {"input": "2100-01-01T12:00", "day_boundary": "zi_chu", "effective_date": "2100-01-01", "jdn": 2488070, "index0": 39, "ganzhi": "癸卯"},
+    {"input": "2100-03-01T12:00", "day_boundary": "zi_chu", "effective_date": "2100-03-01", "jdn": 2488129, "index0": 38, "ganzhi": "壬寅"},
+    {"input": "2024-06-21T12:00", "day_boundary": "zi_chu", "effective_date": "2024-06-21", "jdn": 2460483, "index0": 52, "ganzhi": "丙辰"},
+    {"input": "2024-12-21T12:00", "day_boundary": "zi_chu", "effective_date": "2024-12-21", "jdn": 2460666, "index0": 55, "ganzhi": "己未"},
+    {"input": "2026-12-26T23:00", "day_boundary": "midnight", "effective_date": "2026-12-26", "jdn": 2461401, "index0": 10, "ganzhi": "甲戌"}
+  ]
+}
