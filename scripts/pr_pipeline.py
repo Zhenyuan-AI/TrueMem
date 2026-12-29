@@ -117,7 +117,10 @@ def collect_repo_mirror_files(repo_dir: Path, project_name: str) -> dict[str, An
         if not p.exists():
             continue
         rel_parts = p.relative_to(root).parts
-        if any(part in SKIP_DIRS or part.startswith(".") for part in rel_parts):
+        if any(
+            part in SKIP_DIRS or (part.startswith(".") and not (i == len(rel_parts) - 1 and part in ALLOW_DOTFILES))
+            for i, part in enumerate(rel_parts)
+        ):
             continue
         if not p.is_file():
             continue

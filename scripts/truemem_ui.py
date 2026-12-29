@@ -45,7 +45,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
-
+from core.env_loader import load_dotenv_if_present; load_dotenv_if_present(REPO_ROOT)  # noqa: E402
 import agent_bus as abus  # noqa: E402
 import archive_store as astore  # noqa: E402
 import cloud_sync as csync  # noqa: E402
@@ -10719,10 +10719,9 @@ def make_handler(backend: TrueMemBackend) -> type[BaseHTTPRequestHandler]:
                 return self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
         def _proxy_to_mcp(self, method: str) -> None:
-            import urllib.error as _ue
-            import urllib.request as _ur
-
-            target = f"http://127.0.0.1:8766{self.path}"
+            import urllib.error as _ue, urllib.request as _ur
+            mcp_port = int(os.environ.get("TRUEMEM_MCP_LOCAL_PORT") or os.environ.get("TRUEMEM_MCP_PORT") or "8766")
+            target = f"http://127.0.0.1:{mcp_port}{self.path}"
             length = int(self.headers.get("Content-Length", "0"))
             data = self.rfile.read(length) if method == "POST" and length > 0 else None
             headers: dict[str, str] = {}
@@ -10748,8 +10747,10 @@ def make_handler(backend: TrueMemBackend) -> type[BaseHTTPRequestHandler]:
                 self.end_headers()
                 self.wfile.write(body)
             except Exception:
-                self._send_json({"error": "本地通讯服务 (127.0.0.1:8766) 未启动"}, HTTPStatus.BAD_GATEWAY)
+                self._send_json({"error": f"本地通讯服务 (127.0.0.1:{mcp_port}) 未启动"}, HTTPStatus.BAD_GATEWAY)
 
+        def do_PUT(self) -> None: self._send_json({"error": "method not allowed"}, HTTPStatus.METHOD_NOT_ALLOWED)
+        do_DELETE = do_PUT
         def do_POST(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             if parsed.path.startswith("/api/v1/"):

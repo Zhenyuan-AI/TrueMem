@@ -45,6 +45,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
+from core.env_loader import load_dotenv_if_present; load_dotenv_if_present(ROOT)  # noqa: E402
 
 import agent_bus  # noqa: E402
 import archive_store  # noqa: E402
@@ -2617,53 +2618,10 @@ def get_my_work(agent: str) -> dict:
     except Exception:
         ecology_hint = {}
     try:
-        _root_d = Path(__file__).resolve().parent.parent
-        if str(_root_d) not in sys.path:
-            sys.path.insert(0, str(_root_d))
-        from plugins.wuxing_diagnosis.engine.bot_ecology_driver import compute_bot_live_profile
-        from plugins.wuxing_diagnosis.engine.ecology_matcher import recommend_handoff_peers, recommend_review_peers
-        _live_wx = compute_bot_live_profile(OPS, ag)
-        if _live_wx:
-            _peer_profs = []
-            for _pm in (prof.get("connected_bots") or [])[:12]:
-                if _pm and _pm != "*" and _pm.lower() != ag.lower():
-                    _pp = compute_bot_live_profile(OPS, _pm, persist_birth=False)
-                    if _pp:
-                        _peer_profs.append(_pp)
-            if not _peer_profs and (OPS / "member_meta.json").is_file():
-                _mm = json.loads((OPS / "member_meta.json").read_text(encoding="utf-8"))
-                _md = _mm.get("members", _mm) if isinstance(_mm, dict) else {}
-                for _pn in sorted(_md.keys())[:15]:
-                    if _pn.lower() != ag.lower() and _pn not in ("boss", "_public"):
-                        _pp = compute_bot_live_profile(OPS, _pn, persist_birth=False)
-                        if _pp:
-                            _peer_profs.append(_pp)
-            from plugins.memory_chain.wuxing_memory_index import query_complementary_memories
-            from plugins.org_proactive.ecology_dispatcher import build_dispatch_plan
-            _comp_mem = query_complementary_memories(
-                OPS,
-                dominant_element=_live_wx["dominant_element"],
-                weak_element=_live_wx["weak_element"],
-                limit=4,
-            )
-            _dplan = build_dispatch_plan(OPS, limit=6)
-            _my_matches = [
-                p for p in (_dplan.get("proposals") or [])
-                if str(p.get("recommended_bot") or "").lower() == ag_low
-                or str(p.get("recommended_reviewer") or "").lower() == ag_low
-            ][:3]
-            ecology_hint["bot_live_profile"] = {
-                "birth_local_iso": _live_wx["birth_local_iso"],
-                "day_master": _live_wx["day_master"],
-                "today_day_pillar": _live_wx["today_day_pillar"],
-                "dominant_element_zh": _live_wx["dominant_element_zh"],
-                "daily_stance": _live_wx["daily_stance"],
-                "suggested_handoff_peers": recommend_handoff_peers(_live_wx, _peer_profs, limit=2),
-                "suggested_review_peers": recommend_review_peers(_live_wx, _peer_profs, limit=2),
-                "complementary_memories": _comp_mem,
-                "matched_dispatch_proposals": _my_matches,
-                "advisory_only": True,
-            }
+        from apps.gateway.my_work_ecology_cache import build_cached_bot_live_profile
+        _cached_prof = build_cached_bot_live_profile(OPS, ag, prof)
+        if _cached_prof:
+            ecology_hint["bot_live_profile"] = _cached_prof
     except Exception:
         pass
     poll_mins = 0 if prof["schedule_mode"] == "on_demand" else 30
@@ -5534,8 +5492,17 @@ class Handler(BaseHTTPRequestHandler):
                 )
         except PermissionError as e:
             self._json(403, {"error": str(e)})
+        except LookupError as e:
+            self._json(404, {"error": str(e)})
+        except ValueError as e:
+            self._json(400, {"error": str(e)})
         except Exception as e:
             self._json(500, {"error": str(e)})
+
+    def do_PUT(self) -> None:
+        self._json(405, {"error": "method not allowed"})
+
+    do_DELETE = do_PUT
 
     def do_POST(self) -> None:
         u = urlparse(self.path)
@@ -6308,6 +6275,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(500, {"error": str(e)})
             return
 
+        if u.path.startswith("/api/v1/"):
+            self._json(405, {"error": f"method not allowed on {u.path}"})
+            return
+
         method, rid = req.get("method", ""), req.get("id")
         if method == "initialize":
             req_proto = str((req.get("params") or {}).get("protocolVersion") or "").strip()
@@ -6347,7 +6318,8 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         else:
-            result = {}
+            self._json(200, {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Method not found: {method}"}})
+            return
         self._json(200, {"jsonrpc": "2.0", "id": rid, "result": result})
 
 

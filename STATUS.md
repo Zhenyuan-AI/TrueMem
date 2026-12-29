@@ -1,6 +1,6 @@
-# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.12.0）
+# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.13.0）
 
-- **状态**：已完成并上线 `v6.12.0`（Strangler Fig 长期架构演进第一批 + O1/O2 伙伴加固 PR 合入 + 哨兵防漏闭环：① 合入 O1 双写租户归属事务级守卫 PR 与 O2 SoulBlock/五行索引跨进程锁与损坏隔离 PR；② 新增 `plugins/storage_tenant/hot_read_pagination.py` 与 `apps/gateway/bootstrap_http.py`，基于 SQLite WAL 落地 1-RTT `/v1/bootstrap` 首屏聚合、weak ETag 304 与 `/v1/tickets|personas|alumni|bus/page` 游标分页；③ 零新增旧页补丁 JS，在 `apps/web/src/ade/` 完成 390px 手机端优先第一批替代视图（任务大厅、三通道通讯中心、独立画像信用账本/部门编组/历史档案）并通过 Playwright 实机 E2E Gate 8；④ 强化 `plugins/org_proactive/cloud_inbox_queue.py` 动态角色防漏分拣与 45 分钟哨兵心跳失联自检）
+- **状态**：已完成并上线 `v6.13.0`（全量修复云端伙伴实测暴露的 5 类高优网关/镜像/性能缺陷：① 新增 `core/env_loader.py` 让 `truemem_ui.py` 与 `mcp_http_server.py` 启动自动加载 `.env` 且不覆盖显式环境变量；② 修正 JSON-RPC 未知方法返回标准 `-32601`、未知 `POST /api/v1/*` 及 `PUT`/`DELETE` 返回 JSON `405`、路径穿越返回 `400`、`truemem_ui.py` 代理端口改读 `TRUEMEM_MCP_LOCAL_PORT`；③ 修复 `pr_pipeline.py` 与 `deploy.yml` 使 `.env.example`、`README.md` 与最新 `/ade` 构建产物零残留同步至 `_public/代码仓/`，并在 `workspace_fs.py` 允许只读白名单模板文件，不再把 `.env.example` 误判为无权读取；④ 新增 `apps/gateway/my_work_ecology_cache.py` 45s TTL 缓存，将 `archive_get_my_work` 生态画像热读耗时压降至 `<50ms`）
 - **本轮目标**：在不改动下游 30 分钟轮询、同伴派子单、子仓 `handover/`、TBP v1 总线唤醒与 `[R-036]` 互审闭环的前提下，持续推进 TrueMem v7.0 单仓新区（`core/` + `plugins/` + `apps/`）八大器官插件落地，保持 29 项 MCP 工具面稳定与商业零硬编码治理。
 - **已完成**：
   - **Tier-0 无损双轨库 (`knowledge/lossless_archive.db`)**：**305.39 MB**（原始 3.10 GB 压缩去重），含 **2,173+** 条会话、**68,249+** 条无损脱敏原文消息、**108,168+** 条 6 工具结构化轨迹（**1,910** 处真实报错）、**834** 条文件断点游标；二次真增量耗时 **3.2~7.1s**；全库隐私审计 **0 泄漏**；CJK 2 字 FTS5 毫秒级检索命中。

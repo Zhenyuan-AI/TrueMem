@@ -205,15 +205,12 @@ def _folder_covers(granted_folder: str, rel_path: str) -> bool:
     return r == g or r.startswith(g + "/")
 
 
+_SAFE_DOT = {".env.example", ".gitignore", ".editorconfig", ".assetsignore", ".release_receipt.json"}
+
+
 def _is_private_rel_path(rel_path: str) -> bool:
-    norm = str(rel_path or "").replace("\\", "/").strip("/")
-    if not norm:
-        return False
-    for part in norm.split("/"):
-        low = part.strip().lower()
-        if low in ("private_only", "_private") or low.startswith("."):
-            return True
-    return False
+    parts = [p.strip().lower() for p in str(rel_path or "").replace("\\", "/").strip("/").split("/") if p.strip()]
+    return any(p in ("private_only", "_private") or (p.startswith(".") and not (i == len(parts) - 1 and p in _SAFE_DOT)) for i, p in enumerate(parts))
 
 
 OWNER_ROLES = {"owner", "boss", "master"}
