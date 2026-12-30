@@ -27,6 +27,7 @@ from plugins.storage_tenant.hot_read_pagination import (
     query_alumni_page,
     query_bus_page,
     query_personas_page,
+    query_rings_summary,
     query_tickets_page,
 )
 
@@ -123,6 +124,7 @@ class BootstrapGatewayApp:
             tickets_page = query_tickets_page(self.ops_dir, state=t_state, limit=t_lim)
             personas_page = query_personas_page(self.ops_dir, limit=p_lim)
             alumni_page = query_alumni_page(self.ops_dir, limit=20)
+            rings_summary = query_rings_summary(self.ops_dir)
             depts = list_departments(self.ops_dir)
             sentinel = get_sentinel_health(self.ops_dir)
             transfers_count = 0
@@ -143,6 +145,7 @@ class BootstrapGatewayApp:
                 "tickets_page": tickets_page,
                 "personas_page": personas_page,
                 "alumni_summary": {"total": alumni_page["total"], "items": alumni_page["items"]},
+                "rings_summary": rings_summary,
                 "personal_transfer_count": transfers_count,
                 "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             }

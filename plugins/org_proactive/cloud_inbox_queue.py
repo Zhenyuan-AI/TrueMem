@@ -214,10 +214,12 @@ def poll_cloud_dev_inbox(
             continue
         tref = str(t.get("ticket_ref") or "").strip().upper()
         st = str(t.get("state") or "open").strip().lower()
+        if st in ("closed", "cancelled", "superseded"):
+            continue
 
         # 1. Owner phone-chat idea / requirement tickets (#IDEA-*, #REQ-*, #FEAT-*)
         if any(tref.startswith(pfx) for pfx in _IDEA_PREFIXES):
-            if st in ("done", "closed", "superseded") or _is_l2_gated(t):
+            if st == "done" or _is_l2_gated(t):
                 continue
             ikey = f"idea:{tid}"
             if ikey in acked_map:
@@ -250,7 +252,26 @@ def poll_cloud_dev_inbox(
             and not _is_l2_gated(t)
         )
         res_txt = str(t.get("result") or "")
-        already_fixed_done = st == "done" and any(k in res_txt for k in ("已修复", "已闭环", "已上线", "已同步公开开源仓"))
+        res_low = res_txt.lower()
+        closer_low = str(t.get("closed_by") or t.get("updated_by") or "").strip().lower()
+        already_fixed_done = st == "done" and (
+            closer_low in dev_handles
+            or any(
+                k in res_low
+                for k in (
+                    "已修复",
+                    "已闭环",
+                    "已上线",
+                    "已同步公开开源仓",
+                    "fixed",
+                    "resolved",
+                    "published",
+                    "patched",
+                    "merged",
+                    "commit ",
+                )
+            )
+        )
         if tref.startswith("#BUG") and not already_fixed_done and (_is_peer_verified_bug(t) or is_triaged_open_bug):
             pid = _infer_project_id(t, known_projects)
             fp = _bug_fingerprint(pid, str(t.get("title") or ""))

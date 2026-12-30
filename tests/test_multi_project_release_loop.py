@@ -372,6 +372,26 @@ class TestMultiProjectReleaseLoop(unittest.TestCase):
                     "title": "Unverified draft bug",
                     "goal": "Pending review",
                 },
+                {
+                    "id": "BUG-FIXED-EN",
+                    "created_by": "tester_2",
+                    "to": "coordinator",
+                    "reviewer": "auditor_1",
+                    "state": "done",
+                    "ticket_ref": "#BUG-TRUESIGHT-V110",
+                    "title": "Cache TTL zero bug already fixed",
+                    "goal": "Fix ttl=0",
+                    "result": "Fixed in v1.1.2 (commit abc1234, 19/19 tests green) and published.",
+                },
+                {
+                    "id": "IDEA-CANCELLED",
+                    "created_by": "tester_2",
+                    "to": "coordinator",
+                    "state": "cancelled",
+                    "ticket_ref": "#IDEA-TRUESIGHT",
+                    "title": "Cancelled experiment",
+                    "goal": "Do not dispatch",
+                },
             ]
             (ops / "tickets.json").write_text(json.dumps(tickets), encoding="utf-8")
 

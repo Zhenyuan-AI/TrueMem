@@ -84,20 +84,25 @@
         if (!emptyEl) {
           emptyEl = el('div', 'tm-task-search-empty');
           emptyEl.id = 'tmTaskSearchEmpty';
-          emptyEl.style.cssText = 'padding:22px 16px;text-align:center;border:1px dashed var(--outline,#d5d8de);border-radius:12px;background:var(--surface,#fff);color:var(--ink-variant,#6b6255);font-size:13px;display:flex;flex-direction:column;align-items:center;gap:8px;';
+          emptyEl.style.cssText = 'position:relative;z-index:2;margin-bottom:36px;padding:22px 16px;text-align:center;border:1px dashed var(--outline,#d5d8de);border-radius:12px;background:var(--surface,#fff);color:var(--ink-variant,#6b6255);font-size:13px;display:flex;flex-direction:column;align-items:center;gap:8px;';
+          var msgNode = el('div', 'tm-task-search-empty-msg', '');
+          var clr = el('button', 'pill-btn pill-outline', '清空搜索');
+          clr.id = 'tmTaskSearchClearBtn';
+          clr.type = 'button';
+          clr.style.cssText = 'position:relative;z-index:3;padding:6px 14px;font-size:12px;min-height:34px;cursor:pointer;';
+          clr.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            state.query = '';
+            if (state.search) state.search.value = '';
+            applySearch();
+          });
+          emptyEl.appendChild(msgNode);
+          emptyEl.appendChild(clr);
           list.appendChild(emptyEl);
         }
-        emptyEl.textContent = '';
-        emptyEl.appendChild(el('div', '', '未找到与「' + norm(state.query) + '」匹配的工单'));
-        var clr = el('button', 'pill-btn pill-outline', '清空搜索');
-        clr.type = 'button';
-        clr.style.cssText = 'padding:4px 12px;font-size:12px;';
-        clr.addEventListener('click', function () {
-          state.query = '';
-          if (state.search) state.search.value = '';
-          applySearch();
-        });
-        emptyEl.appendChild(clr);
+        var msgEl = emptyEl.querySelector('.tm-task-search-empty-msg');
+        var nextTxt = '未找到与「' + norm(state.query) + '」匹配的工单';
+        if (msgEl && msgEl.textContent !== nextTxt) msgEl.textContent = nextTxt;
         emptyEl.style.display = 'flex';
       } else if (emptyEl) {
         emptyEl.style.display = 'none';
@@ -130,6 +135,11 @@
   function closePanel() {
     if (state.panel && state.panel.parentNode) state.panel.parentNode.removeChild(state.panel);
     state.panel = null; state.agent = '';
+    var sel = document.getElementById('taskAssigneeFilter');
+    if (sel && sel.value && sel.value !== 'all') {
+      sel.value = 'all';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
   }
   function jumpToTicket(id) {
     var list = document.querySelector(LIST);

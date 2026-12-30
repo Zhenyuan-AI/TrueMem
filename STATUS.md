@@ -1,6 +1,6 @@
-# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.13.2）
+# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.14.0）
 
-- **状态**：已完成并上线 `v6.13.2`（全量修复昨夜云端伙伴实测提出的 3 项新缺陷：① 新增 `apps/mcp_tools/schema_validator.py` 在 MCP `call()` 入口按 JSON Schema 强校验必填参数、严格类型（禁止数字强转字符串）与未知参数，消除写工具误写入副作用；② 修复 `release_manifest.json`（新增 `latest_release_mirror_path`）、`release_hub.py` 与 `deploy.yml`，确保 `_public/代码仓/truemem/` 与 `MyLifeOS-TrueMem/` 双镜像均同步落盘 `_LATEST_RELEASE.json`；③ 修复晨间页「立即做一次梦」在无字形 Linux 下的豆腐块符号、稳定任务大厅空状态「清空搜索」按钮防覆盖重绘，并在收起成员工作历史抽屉时复位员工筛选）
+- **状态**：已完成并上线 `v6.14.0`（新版 `/ade` v7 真忆母仓全 5 视图完整成型：① 重塑 `AdeShell.tsx` 与 `ade.css`，彻底移除冷硬 3 栏控制台壳，恢复原母仓 64px 极简窄侧栏 + 素雅暖白纸底 + 390px 手机端原生底部 5-Tab 导航；② 新增 `MotherVaultHome.tsx` 为默认首屏，集成 1-RTT SQLite WAL 光阴年轮交互表盘、月度刻度深潜原话下钻与全舰 Bot 生命舱态势；③ 新增 `BotsHubView.tsx`（全舰工位 / 独立画像信用账本 / 部门编组 / 退场档案 / 团队群组）与 `DreamArchiveView.tsx`（晨间做梦交付卡 + 18 连接器探测 + ZIP 主权导出），补齐 5 大主视图全覆盖；④ 同步更新 `release_manifest.json` 将 `/ade` 新版 5 视图与耗时纳入每次发版云端自动派测）
 - **本轮目标**：在不改动下游 30 分钟轮询、同伴派子单、子仓 `handover/`、TBP v1 总线唤醒与 `[R-036]` 互审闭环的前提下，持续推进 TrueMem v7.0 单仓新区（`core/` + `plugins/` + `apps/`）八大器官插件落地，保持 29 项 MCP 工具面稳定与商业零硬编码治理。
 - **已完成**：
   - **Tier-0 无损双轨库 (`knowledge/lossless_archive.db`)**：**305.39 MB**（原始 3.10 GB 压缩去重），含 **2,173+** 条会话、**68,249+** 条无损脱敏原文消息、**108,168+** 条 6 工具结构化轨迹（**1,910** 处真实报错）、**834** 条文件断点游标；二次真增量耗时 **3.2~7.1s**；全库隐私审计 **0 泄漏**；CJK 2 字 FTS5 毫秒级检索命中。

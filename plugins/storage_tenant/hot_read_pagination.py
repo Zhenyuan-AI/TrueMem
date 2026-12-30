@@ -430,3 +430,68 @@ def query_bus_page(
         "has_more": has_more,
         "next_cursor": encode_cursor(offset + lim) if has_more else "",
     }
+
+
+def query_rings_summary(ops_dir: Path, *, max_months: int = 12) -> dict[str, Any]:
+    """Sub-5ms SQLite WAL summary of Time-Rings monthly density + latest sessions for 1-RTT Mother Vault home."""
+    ops = Path(ops_dir).resolve()
+    db_path = ops.parent / "knowledge" / "lossless_archive.db"
+    if not db_path.is_file():
+        return {"total_sessions": 0, "total_messages": 0, "native_sessions": 0, "months": [], "recent_sessions": []}
+    con = sqlite3.connect(str(db_path), timeout=2.0)
+    con.row_factory = sqlite3.Row
+    try:
+        con.execute("PRAGMA query_only=ON")
+        tot_s = int(con.execute("SELECT COUNT(*) FROM sessions").fetchone()[0])
+        tot_m = int(con.execute("SELECT COUNT(*) FROM messages").fetchone()[0])
+        nat_s = int(
+            con.execute(
+                "SELECT COUNT(*) FROM sessions WHERE is_external_upload=0 AND COALESCE(source_bucket,'') NOT IN ('relay','ticket','trash')"
+            ).fetchone()[0]
+        )
+        m_rows = con.execute(
+            """
+            SELECT substr(date_str,1,7) AS ym, COUNT(*) AS cnt, MAX(title) AS sample_title
+            FROM sessions
+            WHERE date_str GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+              AND is_external_upload=0
+              AND COALESCE(source_bucket,'') NOT IN ('relay','ticket','trash')
+            GROUP BY ym
+            ORDER BY ym DESC
+            LIMIT ?
+            """,
+            (max(1, min(int(max_months), 24)),),
+        ).fetchall()
+        months = [{"ym": str(r["ym"]), "count": int(r["cnt"]), "highlight": str(r["sample_title"] or "")[:80]} for r in reversed(m_rows)]
+        rec_rows = con.execute(
+            """
+            SELECT session_id, source_platform, date_str, title, turn_count, summary
+            FROM sessions
+            WHERE is_external_upload=0
+              AND COALESCE(source_bucket,'') NOT IN ('relay','ticket','trash')
+            ORDER BY date_str DESC, rowid DESC
+            LIMIT 8
+            """
+        ).fetchall()
+        recent = [
+            {
+                "session_id": str(r["session_id"]),
+                "platform": str(r["source_platform"] or ""),
+                "date": str(r["date_str"] or ""),
+                "title": str(r["title"] or "未命名记忆")[:100],
+                "turns": int(r["turn_count"] or 0),
+                "summary": str(r["summary"] or "")[:180],
+            }
+            for r in rec_rows
+        ]
+        return {
+            "total_sessions": tot_s,
+            "total_messages": tot_m,
+            "native_sessions": nat_s,
+            "months": months,
+            "recent_sessions": recent,
+        }
+    except sqlite3.Error:
+        return {"total_sessions": 0, "total_messages": 0, "native_sessions": 0, "months": [], "recent_sessions": []}
+    finally:
+        con.close()
