@@ -5,6 +5,7 @@
   "public_repo": true,
   "public_git_url": "https://github.com/Zhenyuan-AI/TrueMem.git",
   "version_file": "VERSION",
+  "latest_release_mirror_path": "_public/代码仓/truemem/_LATEST_RELEASE.json",
   "entry_health_cmd": "python3 scripts/check_v7_boundaries.py",
   "test_command": "python3 scripts/check_v7_boundaries.py && python3 -m unittest discover -s tests",
   "include_paths": [

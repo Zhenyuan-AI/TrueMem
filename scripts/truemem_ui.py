@@ -4715,7 +4715,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <span id="dreamSub" class="mono-xs" style="color:var(--cinnabar);">你离开电脑后，副本自动做梦 · 反复清洗提炼 · 醒来只交付真正有价值的东西</span>
           <h1 class="display-lg" style="margin:0;">晨间交付</h1>
           <div style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:6px;">
-            <button type="button" id="runDreamBtn" class="pill-btn pill-primary js-owner-only" style="padding:10px 20px;" data-action="dream-run">✦ 立即做一次梦</button>
+            <button type="button" id="runDreamBtn" class="pill-btn pill-primary js-owner-only" style="padding:10px 20px;" data-action="dream-run">立即做一次梦</button>
             <button type="button" id="runMultiDreamBtn" hidden data-action="dream-run-multi">连播</button>
             <button type="button" id="toggleSleepDaemonBtn" class="pill-btn pill-outline js-owner-only" style="padding:10px 16px;" data-action="dream-toggle-sleep">自动做梦：开启</button>
             <button type="button" id="toggleDreamCfgBtn" class="pill-btn pill-outline" style="padding:10px 16px;" data-action="dream-toggle-cfg">⚙ 设置</button>
@@ -6453,7 +6453,7 @@ function renderProactiveHandoff() {
       <div class="dream-panel-card" style="grid-column:1/-1;text-align:center;padding:38px 24px;border-style:dashed;">
         <div style="font-family:var(--font-serif);font-size:18px;font-weight:600;color:var(--ink);">暂无需要你拍板的事</div>
         <div style="font-size:13.5px;color:var(--ink-variant);max-width:540px;margin:0 auto;line-height:1.7;">
-          暂无需要你拍板的事。离开电脑后副本会自动做梦提炼，或点「✦ 立即做一次梦」。
+          暂无需要你拍板的事。离开电脑后副本会自动做梦提炼，或点「立即做一次梦」。
         </div>
       </div>`;
     return;
@@ -6870,7 +6870,7 @@ function startDreamPolling() {
         clearInterval(app.dreamPollTimer);
         btn.disabled = false;
         if (mBtn) mBtn.disabled = false;
-        btn.textContent = '✦ 立即做一次梦';
+        btn.textContent = '立即做一次梦';
         if (st.committed) {
           app.selectedEpisodeId = null;
           toast(`做梦完成，交付 ${st.cards_created || 0} 件值得你拍板的事`);
@@ -6890,7 +6890,7 @@ function startDreamPolling() {
       clearInterval(app.dreamPollTimer);
       btn.disabled = false;
       if (mBtn) mBtn.disabled = false;
-      btn.textContent = '✦ 立即做一次梦';
+      btn.textContent = '立即做一次梦';
     }
   }, 850);
 }

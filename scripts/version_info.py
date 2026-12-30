@@ -31,7 +31,7 @@ def get_version() -> str:
                 return val
     except OSError:
         pass
-    return "6.13.1"
+    return "6.13.2"
 
 
 def get_edition() -> str:

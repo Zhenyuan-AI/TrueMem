@@ -1,6 +1,6 @@
-# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.13.1）
+# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.13.2）
 
-- **状态**：已完成并上线 `v6.13.1`（收口哨兵首轮直通派发的 3 项实测回归缺陷：① 解决 `.env.example` 中 `TRUEMEM_ENABLE_QA_SANDBOX=0` 被新 `.env` 加载器带入单测导致 2 项 QA 沙箱用例失败的问题，改为默认留空允许 `qa_sandbox_config.json` 显式开启并做好单测环境隔离；② 修复 `workspace_fs.list_workspace`（递归与非递归）、`truemem_ui.mirror_pr_batch` 与 `release_hub._sync_bundle_to_public_mirror` 统一保留 `.env.example` 等安全模板文件与 `.tsx`/`.mjs` 源码，确保 `workspace_list` 与 `_MANIFEST.json` 计数 100% 一致且 `.env` 严格不可见；③ 在 `_public/代码仓/<project>/` 自动生成只读 `_LATEST_RELEASE.json` 供云端 QA 零审批对照 `/latest` 全量字段）
+- **状态**：已完成并上线 `v6.13.2`（全量修复昨夜云端伙伴实测提出的 3 项新缺陷：① 新增 `apps/mcp_tools/schema_validator.py` 在 MCP `call()` 入口按 JSON Schema 强校验必填参数、严格类型（禁止数字强转字符串）与未知参数，消除写工具误写入副作用；② 修复 `release_manifest.json`（新增 `latest_release_mirror_path`）、`release_hub.py` 与 `deploy.yml`，确保 `_public/代码仓/truemem/` 与 `MyLifeOS-TrueMem/` 双镜像均同步落盘 `_LATEST_RELEASE.json`；③ 修复晨间页「立即做一次梦」在无字形 Linux 下的豆腐块符号、稳定任务大厅空状态「清空搜索」按钮防覆盖重绘，并在收起成员工作历史抽屉时复位员工筛选）
 - **本轮目标**：在不改动下游 30 分钟轮询、同伴派子单、子仓 `handover/`、TBP v1 总线唤醒与 `[R-036]` 互审闭环的前提下，持续推进 TrueMem v7.0 单仓新区（`core/` + `plugins/` + `apps/`）八大器官插件落地，保持 29 项 MCP 工具面稳定与商业零硬编码治理。
 - **已完成**：
   - **Tier-0 无损双轨库 (`knowledge/lossless_archive.db`)**：**305.39 MB**（原始 3.10 GB 压缩去重），含 **2,173+** 条会话、**68,249+** 条无损脱敏原文消息、**108,168+** 条 6 工具结构化轨迹（**1,910** 处真实报错）、**834** 条文件断点游标；二次真增量耗时 **3.2~7.1s**；全库隐私审计 **0 泄漏**；CJK 2 字 FTS5 毫秒级检索命中。

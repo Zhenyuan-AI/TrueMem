@@ -157,7 +157,7 @@ def _sync_bundle_to_public_mirror(ops_dir: Path, project_id: str, tar_path: Path
             "files": mirrored_list,
             "mirrored_at": _now_cst(),
         })
-        _atomic_write_json(dst / "_LATEST_RELEASE.json", {
+        latest_payload = {
             "project_id": project_id,
             "display_name": record.get("display_name") or project_id,
             "repo": record.get("repo") or "",
@@ -169,7 +169,16 @@ def _sync_bundle_to_public_mirror(ops_dir: Path, project_id: str, tar_path: Path
             "entry_health_cmd": record.get("entry_health_cmd") or "",
             "test_command": record.get("test_command") or "",
             "test_dimensions": record.get("test_dimensions") or [],
-        })
+        }
+        _atomic_write_json(dst / "_LATEST_RELEASE.json", latest_payload)
+        for alt in (ws_root / "_public" / "代码仓").iterdir():
+            if alt.is_dir() and alt.name != project_id and (alt / "release_manifest.json").is_file():
+                try:
+                    am = json.loads((alt / "release_manifest.json").read_text(encoding="utf-8"))
+                    if str(am.get("project_id") or "").strip().lower() == project_id:
+                        _atomic_write_json(alt / "_LATEST_RELEASE.json", latest_payload)
+                except Exception:
+                    pass
     except Exception:
         return len(mirrored_list)
     return len(mirrored_list)

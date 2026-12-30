@@ -4516,6 +4516,11 @@ def call(name: str, args: dict, agent: str = "api", *, public_base_url: str = ""
         return False, f"unknown tool {name}"
     if not has_scope(agent, req_scope):
         return False, f"forbidden: missing scope {req_scope}"
+    from apps.mcp_tools.schema_validator import validate_tool_args
+    _val_err = validate_tool_args(name, args, TOOLS)
+    if _val_err:
+        return False, _val_err
+    args = args if isinstance(args, dict) else {}
     try:
         if name == "archive_get_hot_rules":
             __import__("plugins.org_proactive.rules_sync", fromlist=["record_rules_ack"]).record_rules_ack(OPS, agent)

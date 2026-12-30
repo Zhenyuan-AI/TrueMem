@@ -135,6 +135,20 @@ class TestV613Bugfixes(unittest.TestCase):
             self.assertEqual(latest["version"], "6.13.1")
             self.assertEqual(latest["sha256"], "deadbeef")
 
+    def test_mcp_schema_validator_rejects_type_coercion_and_missing_required(self) -> None:
+        import mcp_http_server
+        from apps.mcp_tools.schema_validator import validate_tool_args
+
+        TOOLS = mcp_http_server.TOOLS
+
+        self.assertIsNotNone(validate_tool_args("archive_report_issue", {"title": 123, "detail": "ok"}, TOOLS))
+        self.assertIsNotNone(validate_tool_args("archive_write_memory", {"content": 123}, TOOLS))
+        self.assertIsNotNone(validate_tool_args("workspace_write", {"path": "a.md"}, TOOLS))
+        self.assertIsNotNone(validate_tool_args("archive_search_verbatim", {"query": "   "}, TOOLS))
+        self.assertIsNotNone(validate_tool_args("archive_write_memory", {"content": "hi", "unknown_xyz": 1}, TOOLS))
+        self.assertIsNone(validate_tool_args("archive_write_memory", {"content": "valid text"}, TOOLS))
+        self.assertIsNone(validate_tool_args("archive_search_verbatim", {"query": "hello", "limit": 5}, TOOLS))
+
     def test_pr_pipeline_mirror_includes_env_example_not_secret_env(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td) / "repo"
