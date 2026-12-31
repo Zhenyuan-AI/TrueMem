@@ -409,32 +409,23 @@ def poll_cloud_dev_inbox(
                 item_keys.append(ikey)
             continue
 
-        # 5. Catch-all for direct dev-assigned actionable bug/PR/audit/fix tickets (closes executor-#BUG & #AUDIT cracks)
-        if (
-            tid not in handled_tids
-            and not tref.startswith("#PR-")
-            and not is_standing
-            and to_low in dev_handles
-            and st in ("open", "review")
-            and not _is_l2_gated(t)
-            and not any(nt in title_str for nt in _NOISE_TITLE_TOKENS)
-            and (
-                tref.startswith("#BUG")
-                or any(k in title_str.lower() for k in ("bug", "缺陷", "漏洞", "口径不符", "[pr", "pr-merge", "修复", "竞态", "加固", "校验", "回归"))
-            )
-        ):
+        # 5. Catch-all for direct dev-assigned actionable #BUG-AUTO / audit / fix tickets (keeps release #BUG-<PROJ>-V* peer-verified)
+        _is_direct_fix = (
+            tref == "#BUG-AUTO"
+            or (not tref.startswith("#BUG") and any(k in title_str.lower() for k in ("bug", "缺陷", "漏洞", "口径不符", "[pr", "pr-merge", "修复", "竞态", "加固", "校验", "回归")))
+        )
+        if tid not in handled_tids and not tref.startswith("#PR-") and not is_standing and to_low in dev_handles and st in ("open", "review") and not _is_l2_gated(t) and not any(nt in title_str for nt in _NOISE_TITLE_TOKENS) and _is_direct_fix:
             ikey = f"direct:{tid}"
-            if ikey in acked_map:
-                continue
-            pid = _infer_project_id(t, known_projects)
-            by_project.setdefault(pid, []).append({
-                "item_key": ikey, "kind": "direct_dev_ticket", "project_id": pid, "ticket_id": tid,
-                "ticket_ref": tref, "submitted_via_bot": str(t.get("created_by") or ""), "title": title_str,
-                "summary": str(t.get("status_text") or "").strip()[:800], "goal": str(t.get("goal") or "").strip()[:1000],
-                "acceptance": str(t.get("acceptance") or "").strip()[:600], "priority": str(t.get("priority") or "normal"),
-                "created_at": str(t.get("created_at") or ""),
-            })
-            item_keys.append(ikey)
+            if ikey not in acked_map:
+                pid = _infer_project_id(t, known_projects)
+                by_project.setdefault(pid, []).append({
+                    "item_key": ikey, "kind": "direct_dev_ticket", "project_id": pid, "ticket_id": tid,
+                    "ticket_ref": tref, "submitted_via_bot": str(t.get("created_by") or ""), "title": title_str,
+                    "summary": str(t.get("status_text") or "").strip()[:800], "goal": str(t.get("goal") or "").strip()[:1000],
+                    "acceptance": str(t.get("acceptance") or "").strip()[:600], "priority": str(t.get("priority") or "normal"),
+                    "created_at": str(t.get("created_at") or ""),
+                })
+                item_keys.append(ikey)
             continue
 
         # 6. Partner submissions awaiting independent review by local dev (reviewer in dev_handles)
