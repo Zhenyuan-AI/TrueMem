@@ -2985,7 +2985,7 @@ def make_handler(backend: TrueMemBackend) -> type[BaseHTTPRequestHandler]:
             if path == "/relay" or path.startswith(("/api/v1/", "/mcp", "/oauth/", "/.well-known/")):
                 return True
             self._auth_via_bot_token = False
-            if path.startswith(("/v1/relay/", "/v1/ecology/", "/v1/teams", "/v1/releases")):
+            if path.startswith(("/v1/relay/", "/v1/ecology/", "/v1/teams", "/v1/releases", "/v1/org/")):
                 auth_h = str(self.headers.get("Authorization") or "").strip()
                 cand = ""
                 if auth_h.lower().startswith("bearer "):

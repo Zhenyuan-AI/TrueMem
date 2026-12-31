@@ -333,10 +333,16 @@ def dispatch_v1_http(
     if path.startswith("/v1/org/"):
         from apps.gateway.org_governance_http import OrgGovernanceGatewayApp
 
+        role = base_role
+        if base_role == "worker":
+            from plugins.org_proactive.ecology_dispatcher import is_dispatch_squad_member
+
+            if is_dispatch_squad_member(Path(ops_dir), str(web_user)):
+                role = "coordinator"
         gapp = OrgGovernanceGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
         extra = [
             (b"x-truemem-actor", str(web_user or "").encode("utf-8")),
-            (b"x-truemem-role", base_role.encode("ascii")),
+            (b"x-truemem-role", role.encode("ascii")),
         ]
         return _invoke_asgi_sync(gapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
     if path.startswith("/v1/releases"):
