@@ -1255,7 +1255,9 @@ def ingest_workspaces_to_archive(
                         from plugins.memory_chain.data_sovereignty import validate_import_completeness
                         imp_chk = validate_import_completeness(cleaned, turns)
                         if not imp_chk.get("ok"):
-                            details.append({"bot": bot_name, "path": rel, "action": "completeness_warning", "warnings": imp_chk.get("warnings", [])})
+                            details.append({"bot": bot_name, "path": rel, "action": "rejected_truncated", "warnings": imp_chk.get("warnings", [])})
+                            skipped += 1
+                            continue
                         summary = re.sub(r"\s+", " ", cleaned)[:180]
                         sid = "ws_" + hashlib.sha256(state_key.encode("utf-8")).hexdigest()[:16]
                         existed = store.conn.execute("SELECT 1 FROM sessions WHERE session_id = ?", (sid,)).fetchone() is not None

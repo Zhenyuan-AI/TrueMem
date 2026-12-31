@@ -1835,8 +1835,12 @@ class DreamReActAgent:
                 }
 
             arb = load_arbitration(self.ops_memory_dir)
+            # Merge-preserve existing non-superseded rules so dream runs NEVER wipe R-001/R-002 core rules
+            prev_existing = parse_hot_rules_file(self.ops_memory_dir / "HOT_RULES.md") if (self.ops_memory_dir / "HOT_RULES.md").exists() else []
+            sup_ids = {str(r.get("supersedes") or "").strip() for r in rules if r.get("supersedes")} | {str(r.get("id") or "") for r in rules}
+            merged_rules = [r for r in prev_existing if str(r.get("id") or "") not in sup_ids] + list(rules)
             hot_md, ledger_md, health_md = _render_dream_markdowns(
-                rules=rules,
+                rules=merged_rules,
                 health_summary=health_summary,
                 evidence=self._evidence,
                 arbitration=arb,

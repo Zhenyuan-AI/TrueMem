@@ -1869,22 +1869,24 @@ class TrueMemBackend:
                         "bytes": len(md_bytes),
                     }
                 )
+            sov_sha = ""
+            try:
+                from plugins.memory_chain.data_sovereignty import build_sovereign_export_manifest
+                sov_mf = build_sovereign_export_manifest(self.db_path, self.ops_memory_dir, self.workspaces_dir)
+                zf.writestr("sovereign_manifest.json", json.dumps(sov_mf, ensure_ascii=False, indent=2).encode("utf-8"))
+                sov_sha = str(sov_mf.get("manifest_sha256") or "")
+            except Exception:
+                pass
             manifest = {
                 "exported_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
                 "exported_by": "owner",
                 "scope_agent": target_agent or "all",
                 "session_count": len(records),
                 "message_count": total_msgs,
+                "sovereign_manifest_sha256": sov_sha,
                 "files": manifest_files,
             }
             zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
-            try:
-                from plugins.memory_chain.data_sovereignty import build_sovereign_export_manifest
-                sov_mf = build_sovereign_export_manifest(self.db_path, self.ops_memory_dir, self.workspaces_dir)
-                zf.writestr("sovereign_manifest.json", json.dumps(sov_mf, ensure_ascii=False, indent=2).encode("utf-8"))
-                manifest["sovereign_manifest_sha256"] = sov_mf.get("manifest_sha256", "")
-            except Exception:
-                pass
         self._append_ops_audit(
             "data_export",
             agent="owner",

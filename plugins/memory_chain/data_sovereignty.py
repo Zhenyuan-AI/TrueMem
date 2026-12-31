@@ -152,13 +152,13 @@ def build_sovereign_export_manifest(
 
     manifest_core = {
         "schema": "truemem.sovereign_export.v1",
-        "generated_at": _now_cst(),
         "archive_db": {"sha256": db_sha, "sessions": sessions_count, "messages": messages_count},
         "soul_chain_sha256": soul_chain_sha,
         "workspace_file_count": len(ws_files),
         "workspace_files": ws_files,
     }
     digest = hashlib.sha256(json.dumps(manifest_core, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    manifest_core["generated_at"] = _now_cst()
     manifest_core["manifest_sha256"] = digest
     return manifest_core
 
@@ -238,10 +238,6 @@ def execute_owner_true_delete(
         finally:
             con.close()
 
-    audit_p = ops_dir / "sovereign_delete_audit.json"
-    audit = json.loads(audit_p.read_text(encoding="utf-8")) if audit_p.is_file() else []
-    if not isinstance(audit, list):
-        audit = []
     tombstone = {
         "session_id": sid,
         "deleted_by": actor,
@@ -250,6 +246,12 @@ def execute_owner_true_delete(
         "deleted_messages": deleted_msgs,
         "reason": str(reason or "").strip()[:240],
     }
+    if deleted_sessions == 0 and deleted_msgs == 0:
+        return {"ok": False, "error": "session_not_found", "tombstone": tombstone}
+    audit_p = ops_dir / "sovereign_delete_audit.json"
+    audit = json.loads(audit_p.read_text(encoding="utf-8")) if audit_p.is_file() else []
+    if not isinstance(audit, list):
+        audit = []
     audit.append(tombstone)
     _atomic_write_json(audit_p, audit)
     return {"ok": True, "tombstone": tombstone}

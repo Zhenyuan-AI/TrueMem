@@ -428,6 +428,13 @@ def run_e2e_suite() -> None:
                 art_dir = Path(art_dir_env) if art_dir_env else None
                 if art_dir:
                     art_dir.mkdir(parents=True, exist_ok=True)
+                    page.set_viewport_size({"width": 1366, "height": 820})
+                    page.goto(f"{base_url}/ade", wait_until="networkidle")
+                    page.wait_for_selector(".ade-ring-svg", state="visible", timeout=10000)
+                    page.wait_for_timeout(150)
+                    page.screenshot(path=str(art_dir / "desktop_1366px_ade.png"), full_page=False)
+                    page.set_viewport_size({"width": 390, "height": 844})
+                    page.wait_for_timeout(150)
                 mob_metrics: list[dict] = []
                 for tab_idx, expected_sel in ((0, ".ade-ring-svg"), (1, ".ade-subbar-strip"), (2, ".ade-stage-title"), (3, ".ade-stage-title"), (4, ".ade-stage-title")):
                     page.locator(".ade-mob-nav .ade-mob-tab").nth(tab_idx).click()

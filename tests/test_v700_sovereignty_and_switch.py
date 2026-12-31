@@ -75,14 +75,22 @@ class TestV700SovereigntyAndSwitch(unittest.TestCase):
         (self.ws / "worker-a").mkdir(parents=True, exist_ok=True)
         (self.ws / "worker-a" / "note.md").write_text("# Note\nhello", encoding="utf-8")
         mf = build_sovereign_export_manifest(self.db, self.ops, self.ws)
+        mf2 = build_sovereign_export_manifest(self.db, self.ops, self.ws)
         self.assertEqual(mf["archive_db"]["sessions"], 1)
         self.assertEqual(mf["archive_db"]["messages"], 1)
         self.assertEqual(mf["workspace_file_count"], 1)
         self.assertEqual(len(mf["manifest_sha256"]), 64)
+        self.assertEqual(mf["manifest_sha256"], mf2["manifest_sha256"], "manifest_sha256 must be deterministic without volatile timestamp")
 
         # Non-owner MUST be blocked
         with self.assertRaises(PermissionError):
             issue_true_delete_challenge(self.ops, session_id="s1", actor="worker-a")
+
+        # Missing session true delete MUST return ok=False (not silent ok=True)
+        ch_miss = issue_true_delete_challenge(self.ops, session_id="nonexistent_sid", actor="boss")
+        res_miss = execute_owner_true_delete(self.db, self.ops, session_id="nonexistent_sid", actor="boss", confirmation_token=ch_miss["confirmation_token"])
+        self.assertFalse(res_miss["ok"])
+        self.assertEqual(res_miss.get("error"), "session_not_found")
 
         # Owner 2-step true delete works and records tombstone
         ch = issue_true_delete_challenge(self.ops, session_id="s1", actor="boss")

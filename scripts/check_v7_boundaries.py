@@ -129,6 +129,14 @@ def check_boundaries(repo_root: Path = ROOT, max_lines: int = MAX_LINES) -> list
             for rk in declared_keys:
                 if f"routePath('{rk}'" not in joined_consumers and f'routePath("{rk}"' not in joined_consumers:
                     violations.append(f"[DEAD_ADE_ROUTE] ADE_ROUTES.{rk} has zero consumers in apps/web/src/ade/")
+        ade_css = ade_dir / "ade.css"
+        if ade_css.is_file():
+            for ln, line in enumerate(ade_css.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                s = line.strip()
+                if s.startswith("--ade-") or s.startswith("/*") or s.startswith("*"):
+                    continue
+                if re.search(r"#[0-9a-fA-F]{3,8}\b", s):
+                    violations.append(f"[ADE_CSS_BARE_HEX] apps/web/src/ade/ade.css:{ln} contains hardcoded hex outside --ade-* tokens")
 
     # Enforce [R-000] legacy monolith line-count ratchet (shrink-only)
     for rel_path, max_allowed in LEGACY_LINE_RATCHET.items():
