@@ -4485,6 +4485,7 @@ def _bus_send_and_mirror(sender: str, args: dict) -> dict:
         max_hops=args.get("max_hops") if "max_hops" in args and args.get("max_hops") is not None else 3,
         known_members=known,
     )
+    if res.get("suppressed"): res["masked_secrets"] = bool(masked or m2 or m3 or m4); return res
     ev = res["event"]
     # Mirror into live group chat so Boss sees every Bot-to-Bot message in real time
     try:

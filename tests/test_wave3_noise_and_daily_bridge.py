@@ -87,6 +87,72 @@ class TestWave3NoiseAndDailyBridge(unittest.TestCase):
         self.assertIn("TRUEMEM_E2E_ARTIFACT_DIR", yml)
         self.assertIn("latest_e2e", yml)
 
+    def test_s9_mcp_bus_send_to_all_suppressed_returns_event_without_keyerror(self) -> None:
+        import mcp_http_server as mhttp
+
+        (self.ops / "agent_tokens.json").write_text(
+            json.dumps({m: f"tm_{m}" for m in self.members}),
+            encoding="utf-8",
+        )
+        old_ops, old_db, old_ws = mhttp.OPS, mhttp.DB, mhttp.WORKSPACES
+        mhttp.OPS, mhttp.DB, mhttp.WORKSPACES = self.ops, self.root / "none.db", self.ws
+        try:
+            for idx in range(1, 4):
+                res = mhttp._bus_send_and_mirror(
+                    "bot-1",
+                    {"to": "all", "intent": "notify", "topic": f"Broadcast {idx}", "message": f"Broadcast body {idx}"},
+                )
+                self.assertTrue(res["ok"])
+                self.assertIn("event", res)
+                self.assertIn("event_id", res["event"])
+                self.assertIn("hop", res["event"])
+                if idx == 3:
+                    self.assertTrue(res.get("suppressed"))
+        finally:
+            mhttp.OPS, mhttp.DB, mhttp.WORKSPACES = old_ops, old_db, old_ws
+
+    def test_sentinel_catches_reviewer_rejection_executor_bug_and_dev_review(self) -> None:
+        from plugins.org_proactive.cloud_inbox_queue import ack_cloud_dev_inbox, poll_cloud_dev_inbox
+
+        (self.ops / "member_meta.json").write_text(
+            json.dumps({
+                "dev-lead": {"tier": "coordinator", "role": "总管协调", "department": "K0-底盘"},
+                "exec-1": {"tier": "executor", "role": "测试执行", "department": "O1"},
+                "rev-1": {"tier": "reviewer", "role": "质量验收", "department": "O7"},
+            }),
+            encoding="utf-8",
+        )
+        tickets = [
+            {
+                "id": "T-REJ-1", "to": "dev-lead", "reviewer": "rev-1", "created_by": "dev-lead",
+                "state": "in_progress", "ticket_ref": "#SYS-CAP", "title": "System capability review",
+                "result": "rev-1 独立复审打回: 修复回归", "updated_at": "2027-01-01 01:02:00 +08:00",
+                "history": [
+                    {"ts": "2027-01-01 00:42:00 +08:00", "by": "dev-lead", "state": "review"},
+                    {"ts": "2027-01-01 01:02:00 +08:00", "by": "rev-1", "state": "in_progress"},
+                ],
+            },
+            {
+                "id": "T-EXEC-BUG", "to": "dev-lead", "reviewer": "rev-1", "created_by": "exec-1",
+                "state": "open", "ticket_ref": "#BUG-AUTO", "title": "[Bug·bus] broadcast failure",
+                "updated_at": "2027-01-01 00:37:00 +08:00",
+            },
+            {
+                "id": "T-DEV-REV", "to": "exec-1", "reviewer": "dev-lead", "created_by": "exec-1",
+                "state": "review", "ticket_ref": "#METHOD", "title": "Partner methodology report",
+                "updated_at": "2027-01-01 00:40:00 +08:00",
+            },
+        ]
+        (self.ops / "tickets.json").write_text(json.dumps(tickets, ensure_ascii=False), encoding="utf-8")
+        # Even if T-REJ-1 was previously acked as direct:T-REJ-1, a fresh rejection MUST re-wake dev!
+        ack_cloud_dev_inbox(self.ops, ["direct:T-REJ-1"])
+
+        inbox = poll_cloud_dev_inbox(self.ops)
+        kinds = {it["ticket_id"]: it["kind"] for items in inbox["by_project"].values() for it in items}
+        self.assertEqual(kinds.get("T-REJ-1"), "reviewer_rejected")
+        self.assertEqual(kinds.get("T-EXEC-BUG"), "direct_dev_ticket")
+        self.assertEqual(kinds.get("T-DEV-REV"), "pending_dev_review")
+
 
 if __name__ == "__main__":
     unittest.main()

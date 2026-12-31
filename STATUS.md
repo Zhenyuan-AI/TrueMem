@@ -13,11 +13,11 @@
     - **第三层（零 Token 机械钩子）**：`quiet_after_chat` / `new_sessions` / `error_spike` / `tracker_due` / `schedule_pulse`，无变化 0 Token 静默；
     - **第二层（声明式驱动器仓）**：4 份内置中性 Markdown 驱动说明书（人生决策 / 人生角色 / 记忆点子 / AI 进化）+ 支持在线编辑与自由新建自定义驱动；
     - **第一层（交接总线与追踪闭环）**：实跑全部 4 驱动生成 7 张真实溯源交接卡（每条绑定真实 `session_id` 原话直跳），点击卡片按钮可拍板、自动建长线追踪、带 SHA-256 快照写入热规则供全部外部 AI 读取，或淡忘并沉淀口味边界，全程追加透明日志 `ops_memory/engine/NOTES.md`。
-  - **全仓回归与红线自检**：`scripts/check_v7_boundaries.py` 全绿（`scripts/truemem_ui.py` 棘轮收紧至 3,850 行）、`tests/test_commercial_hygiene.py` 零硬编码零禁用词、`unittest discover -s tests` 全量 290+ 单测通过、Playwright 桌面 + 390px 真浏览器 E2E 门禁全绿。
+  - **全仓回归与红线自检**：`scripts/check_v7_boundaries.py` 全绿（`scripts/truemem_ui.py` 棘轮收紧至 3,850 行，新增 `[ISLAND_PLUGIN_MODULE]` 反孤岛门禁与 `[ADE_CSS_BARE_HEX]` 主题门禁）、`tests/test_commercial_hygiene.py` 零硬编码零禁用词、`unittest discover -s tests` 全量 **315+ 项单测**通过、Playwright 桌面 + 390px 真浏览器 E2E 门禁全绿并自动归档实证。
 - **阻塞项**：无
 - **提交的 RFC**：`RFC-V7-REVIEW-VERDICT.md` v1.1（已完成评审并进入 v7.0.0 施工）
 - **下一步**：云端异人复核阶段 1~5 交付与真机 390px 验收，持续推进 v7.1 数据主权加密与外部连接器自动接入。
-- **最后更新**：2026-12-31 17:20 +08:00
+- **最后更新**：2027-01-01 01:15 +08:00
 
 ---
 
@@ -37,6 +37,6 @@
 ## 2. v7.0.0 工程门禁与质量验证基线
 
 * **微内核与商业洁净门禁**：`python scripts/check_v7_boundaries.py` 全绿（`core/`、`plugins/`、`apps/` 全部单文件 `<= 500` 行；`scripts/truemem_ui.py` 已从 11,151 行瘦身至 3,790 行，棘轮上限锁死 `3850`）；`tests/test_commercial_hygiene.py` 零硬编码、零私有域名、零禁用词。
-* **全量单测与回归台架**：`python -u -X utf8 -m unittest discover -s tests -p "test_*.py"` 全量 290+ 项单测通过，覆盖数据主权、10 项历史故障回归、32 项 MCP 工具权限/0 参校验、非相邻 CVV 脱敏与发版镜像自动刷新。
+* **全量单测与回归台架**：`python -u -X utf8 -m unittest discover -s tests -p "test_*.py"` 全量 **315+ 项单测**通过，覆盖三权自治、工单生命周期、总线防刷屏降噪、哨兵驳回重唤醒、数据主权、32 项 MCP 工具权限/0 参校验、非相邻 CVV 脱敏与发版镜像自动刷新。
 * **真浏览器端到端验收**：`tests/e2e_browser_qa.py` 覆盖桌面端 + 390×844 移动端 5-Tab 零溢出与 `>=44px` 触控目标、任务大厅筛选即时刷新、无障碍焦点陷阱与 QA 沙箱零改动生产文件及 403 私传写入口锁定。
 * **盲测隔离红线**：下游诊断代理严禁读取非契约历史归档及 `ops_memory/`，仅允许消费脱敏后标准契约输出或经只读隔离入口检索。

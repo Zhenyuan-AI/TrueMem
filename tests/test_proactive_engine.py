@@ -302,6 +302,14 @@ class TestProactiveEngine(unittest.TestCase):
             self.assertIn("02_role_driver", last_runs)
             self.assertIn("03_ideas_driver", last_runs)
 
+    def test_dream_l1_dispatch_defaults_enabled_cap_3(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ops_dir = Path(td) / "ops_memory"
+            cfg = peng.load_engine_config(ops_dir)
+            self.assertEqual(cfg["dream_dispatch_mode"], "auto_team")
+            self.assertTrue(cfg["auto_dispatch_l1"])
+            self.assertEqual(cfg["auto_dispatch_daily_cap"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

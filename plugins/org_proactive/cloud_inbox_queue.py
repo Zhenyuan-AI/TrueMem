@@ -29,6 +29,28 @@ from plugins.org_proactive.release_hub import list_release_projects
 _CST = timezone(timedelta(hours=8))
 _IDEA_PREFIXES = ("#IDEA", "#REQ", "#FEAT")
 _NOISE_TITLE_TOKENS = ("每日打卡", "巡检汇总", "挂起池", "自生成", "计数口径", "实测·", "升级核验")
+_REJECT_MARKERS = ("打回", "退回", "驳回", "未过", "未通过", "不通过", "补齐后重交", "重交review")
+
+
+def _latest_rejection_sig(ticket: dict[str, Any], dev_handles: set[str]) -> str:
+    """Return a versioned rejection timestamp when an independent reviewer pushed a dev ticket back."""
+    st = str(ticket.get("state") or "").strip().lower()
+    if st not in ("in_progress", "open"):
+        return ""
+    hist = ticket.get("history") if isinstance(ticket.get("history"), list) else []
+    for h in reversed(hist):
+        if not isinstance(h, dict):
+            continue
+        by_l = str(h.get("by") or "").strip().lower()
+        hst = str(h.get("state") or "").strip().lower()
+        if by_l and by_l not in dev_handles and hst in ("in_progress", "open"):
+            return str(h.get("ts") or ticket.get("updated_at") or "rev")[:19].replace(" ", "T")
+        if by_l in dev_handles and hst == "review":
+            break
+    res = str(ticket.get("result") or "")
+    if st == "in_progress" and any(m in res for m in _REJECT_MARKERS):
+        return str(ticket.get("updated_at") or "rev")[:19].replace(" ", "T")
+    return ""
 
 
 def _dev_inbox_handles(ops_dir: Path) -> set[str]:
@@ -229,6 +251,7 @@ def poll_cloud_dev_inbox(
     by_project: dict[str, list[dict[str, Any]]] = {}
     bug_dedup: dict[str, dict[str, Any]] = {}
     item_keys: list[str] = []
+    handled_tids: set[str] = set()
 
     for t in (tlist or []):
         if not isinstance(t, dict):
@@ -309,6 +332,7 @@ def poll_cloud_dev_inbox(
             )
         )
         if tref.startswith("#BUG") and not already_fixed_done and (_is_peer_verified_bug(t) or is_triaged_open_bug):
+            handled_tids.add(tid)
             pid = _infer_project_id(t, known_projects)
             fp = _bug_fingerprint(pid, str(t.get("title") or ""))
             ikey = f"bug:{pid}:{fp}"
@@ -361,44 +385,72 @@ def poll_cloud_dev_inbox(
             item_keys.append(ikey)
             continue
 
-        # 4. Catch-all for direct dev-assigned actionable bug/PR/fix tickets filed WITHOUT #BUG/#PR- ref prefix
+        # 4. Reviewer-rejected dev tickets (versioned key so re-rejections ALWAYS re-wake local dev)
         to_low = str(t.get("to") or t.get("assignee") or "").strip().lower()
+        rev_low = str(t.get("reviewer") or "").strip().lower()
         title_str = str(t.get("title") or "").strip()
-        is_standing_or_audit = (
+        is_standing = (
             bool(t.get("is_persistent_duty"))
-            or tref.startswith(("#AUDIT", "#LONG-TERM", "#PMO", "#SITE-OWN", "#RELTEST", "#TEST-"))
-            or "长期" in title_str
+            or str(t.get("ticket_kind") or "").strip().lower() == "standing"
+            or tref.startswith(("#LONG-TERM", "#PMO", "#SITE-OWN", "#RELTEST", "#TEST-"))
+            or any(m in title_str for m in ("长期", "常驻"))
         )
+        rej_sig = _latest_rejection_sig(t, dev_handles) if (to_low in dev_handles and not is_standing and not _is_l2_gated(t)) else ""
+        if rej_sig:
+            ikey = f"rejected:{tid}:{rej_sig}"
+            if ikey not in acked_map:
+                pid = _infer_project_id(t, known_projects)
+                by_project.setdefault(pid, []).append({
+                    "item_key": ikey, "kind": "reviewer_rejected", "project_id": pid, "ticket_id": tid,
+                    "ticket_ref": tref, "submitted_via_bot": str(t.get("reviewer") or t.get("created_by") or ""),
+                    "title": title_str, "summary": str(t.get("result") or t.get("status_text") or "")[:800],
+                    "goal": str(t.get("goal") or "")[:800], "priority": "high", "created_at": str(t.get("updated_at") or ""),
+                })
+                item_keys.append(ikey)
+            continue
+
+        # 5. Catch-all for direct dev-assigned actionable bug/PR/audit/fix tickets (closes executor-#BUG & #AUDIT cracks)
         if (
-            not tref.startswith("#BUG")
+            tid not in handled_tids
             and not tref.startswith("#PR-")
-            and not is_standing_or_audit
+            and not is_standing
             and to_low in dev_handles
             and st in ("open", "review")
             and not _is_l2_gated(t)
             and not any(nt in title_str for nt in _NOISE_TITLE_TOKENS)
-            and any(k in title_str.lower() for k in ("bug", "缺陷", "漏洞", "口径不符", "[pr", "pr-merge", "修复", "竞态", "加固", "校验"))
+            and (
+                tref.startswith("#BUG")
+                or any(k in title_str.lower() for k in ("bug", "缺陷", "漏洞", "口径不符", "[pr", "pr-merge", "修复", "竞态", "加固", "校验", "回归"))
+            )
         ):
             ikey = f"direct:{tid}"
             if ikey in acked_map:
                 continue
             pid = _infer_project_id(t, known_projects)
-            item = {
-                "item_key": ikey,
-                "kind": "direct_dev_ticket",
-                "project_id": pid,
-                "ticket_id": tid,
-                "ticket_ref": tref,
-                "submitted_via_bot": str(t.get("created_by") or ""),
-                "title": title_str,
-                "summary": str(t.get("status_text") or "").strip()[:800],
-                "goal": str(t.get("goal") or "").strip()[:1000],
-                "acceptance": str(t.get("acceptance") or "").strip()[:600],
-                "priority": str(t.get("priority") or "normal"),
+            by_project.setdefault(pid, []).append({
+                "item_key": ikey, "kind": "direct_dev_ticket", "project_id": pid, "ticket_id": tid,
+                "ticket_ref": tref, "submitted_via_bot": str(t.get("created_by") or ""), "title": title_str,
+                "summary": str(t.get("status_text") or "").strip()[:800], "goal": str(t.get("goal") or "").strip()[:1000],
+                "acceptance": str(t.get("acceptance") or "").strip()[:600], "priority": str(t.get("priority") or "normal"),
                 "created_at": str(t.get("created_at") or ""),
-            }
-            by_project.setdefault(pid, []).append(item)
+            })
             item_keys.append(ikey)
+            continue
+
+        # 6. Partner submissions awaiting independent review by local dev (reviewer in dev_handles)
+        if st == "review" and rev_low in dev_handles and to_low not in dev_handles and not is_standing and not _is_l2_gated(t):
+            upd_sig = str(t.get("updated_at") or "rev")[:19].replace(" ", "T")
+            ikey = f"review_for_dev:{tid}:{upd_sig}"
+            if ikey not in acked_map:
+                pid = _infer_project_id(t, known_projects)
+                by_project.setdefault(pid, []).append({
+                    "item_key": ikey, "kind": "pending_dev_review", "project_id": pid, "ticket_id": tid,
+                    "ticket_ref": tref, "submitted_via_bot": str(t.get("to") or t.get("created_by") or ""),
+                    "title": title_str, "summary": str(t.get("result") or t.get("status_text") or "")[:800],
+                    "goal": str(t.get("acceptance") or t.get("goal") or "")[:800], "priority": str(t.get("priority") or "normal"),
+                    "created_at": str(t.get("updated_at") or ""),
+                })
+                item_keys.append(ikey)
             continue
 
     return {

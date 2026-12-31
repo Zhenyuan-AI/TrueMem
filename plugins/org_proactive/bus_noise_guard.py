@@ -121,6 +121,24 @@ def evaluate_bus_noise_guard(
         return None
 
     qid = f"quiet_{secrets.token_hex(4)}"
+    now_s = _now_cst()
+    envelope = {
+        "event_id": qid,
+        "thread_id": "",
+        "seq": 0,
+        "hop": 1,
+        "from": sender_norm,
+        "verified_from": sender_norm,
+        "to": expanded_to,
+        "intent": str(intent or "notify"),
+        "triggers_wake": False,
+        "payload": {"topic": topic[:120], "message": message[:240], "context": "", "expected_output": "", "attachments": []},
+        "state": "suppressed_quiet_log",
+        "circuit_broken": False,
+        "suppressed": True,
+        "collapsed_reason": reason,
+        "created_at": now_s,
+    }
     rec = {
         "ok": True,
         "event_id": qid,
@@ -131,9 +149,11 @@ def evaluate_bus_noise_guard(
         "topic": topic[:120],
         "message": message[:240],
         "state": "suppressed_quiet_log",
-        "created_at": _now_cst(),
+        "created_at": now_s,
+        "event": envelope,
+        "note": f"已由总线防刷屏网关静默折叠（{reason}），未向全员重复唤醒，完整记录见 ops_memory/bus_quiet_log.jsonl。",
     }
-    _append_quiet_log(ops_dir, rec)
+    _append_quiet_log(ops_dir, {k: v for k, v in rec.items() if k != "event"})
     return rec
 
 
