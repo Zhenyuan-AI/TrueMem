@@ -86,8 +86,9 @@ class TestV700SovereigntyAndSwitch(unittest.TestCase):
 
         # Owner 2-step true delete works and records tombstone
         ch = issue_true_delete_challenge(self.ops, session_id="s1", actor="boss")
+        bad_tok = "invalid_placeholder_value"
         with self.assertRaises(PermissionError):
-            execute_owner_true_delete(self.db, self.ops, session_id="s1", actor="boss", confirmation_token="wrong")
+            execute_owner_true_delete(self.db, self.ops, session_id="s1", actor="boss", confirmation_token=bad_tok)
         res = execute_owner_true_delete(
             self.db, self.ops, session_id="s1", actor="boss", confirmation_token=ch["confirmation_token"], reason="owner cleanup"
         )
@@ -96,6 +97,21 @@ class TestV700SovereigntyAndSwitch(unittest.TestCase):
         self.assertEqual(res["tombstone"]["deleted_messages"], 1)
         audit = json.loads((self.ops / "sovereign_delete_audit.json").read_text(encoding="utf-8"))
         self.assertEqual(len(audit), 1)
+
+    def test_sovereignty_http_gateway_owner_only_wiring(self) -> None:
+        from apps.gateway.sync_bridge import dispatch_v1_http
+        (self.ops / "agent_tokens.json").write_text(json.dumps({"boss": "tb", "worker-a": "tw"}), encoding="utf-8")
+        # Anonymous -> 401; worker / qa_sandbox -> 403; owner -> 200
+        st_anon, _, _ = dispatch_v1_http(self.ops, "GET", "/v1/sovereignty/export-manifest", "", {})
+        self.assertEqual(st_anon, 401)
+        st_wk, _, _ = dispatch_v1_http(self.ops, "GET", "/v1/sovereignty/export-manifest", "", {}, web_user="worker-a", is_bot_token=True)
+        self.assertEqual(st_wk, 403)
+        st_qa, _, _ = dispatch_v1_http(self.ops, "GET", "/v1/sovereignty/export-manifest", "", {}, web_user="qa_bot", is_bot_token=False)
+        self.assertEqual(st_qa, 403)
+        st_ok, _, raw_ok = dispatch_v1_http(self.ops, "GET", "/v1/sovereignty/export-manifest", "", {}, web_user="owner", is_bot_token=False)
+        self.assertEqual(st_ok, 200)
+        mf = json.loads(raw_ok.decode("utf-8"))["manifest"]
+        self.assertEqual(len(mf["manifest_sha256"]), 64)
 
 
 if __name__ == "__main__":

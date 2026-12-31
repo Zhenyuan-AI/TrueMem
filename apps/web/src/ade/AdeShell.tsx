@@ -326,7 +326,7 @@ export default function AdeShell() {
             >
               主题·{curThemeLabel}
             </button>
-            <a href="/" className="ade-icon-btn" title="临时回看旧版首页">旧版</a>
+            <a href="/legacy" className="ade-icon-btn" data-testid="ade-legacy-link" title="临时回看旧版首页">旧版</a>
           </div>
         </header>
 

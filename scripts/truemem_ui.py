@@ -1878,6 +1878,13 @@ class TrueMemBackend:
                 "files": manifest_files,
             }
             zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+            try:
+                from plugins.memory_chain.data_sovereignty import build_sovereign_export_manifest
+                sov_mf = build_sovereign_export_manifest(self.db_path, self.ops_memory_dir, self.workspaces_dir)
+                zf.writestr("sovereign_manifest.json", json.dumps(sov_mf, ensure_ascii=False, indent=2).encode("utf-8"))
+                manifest["sovereign_manifest_sha256"] = sov_mf.get("manifest_sha256", "")
+            except Exception:
+                pass
         self._append_ops_audit(
             "data_export",
             agent="owner",
@@ -2287,7 +2294,7 @@ class TrueMemBackend:
                 return HTTPStatus.BAD_REQUEST, {"ok": False, "qa_sandbox": True, "error": str(exc)}
         if path == "/api/bots/connection":
             ag = str(body.get("agent") or body.get("name") or "qa-demo").strip()
-            from core.public_url import resolve_public_base_url; pub_base = resolve_public_base_url(allow_local_default=True)
+            from core.public_url import resolve_public_base_url; pub_base = resolve_public_base_url(require_public=False, allow_local_default=True)
             return HTTPStatus.OK, {
                 "ok": True,
                 "qa_sandbox": True,
@@ -2752,7 +2759,7 @@ class TrueMemBackend:
             tok_val = str(toks.get(name) or "")
             if not tok_val:
                 return {"ok": False, "error": "该工位暂无有效钥匙"}
-            from core.public_url import resolve_public_base_url; default_origin = resolve_public_base_url(allow_local_default=True)
+            from core.public_url import resolve_public_base_url; default_origin = resolve_public_base_url(require_public=False, allow_local_default=True)
             origin = str(req.get("origin") or default_origin).strip().rstrip("/")
             mcp_url = f"{origin}/mcp"
             boss_tok = str(toks.get("boss") or "")

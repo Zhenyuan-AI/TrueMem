@@ -36,8 +36,8 @@ def resolve_public_base_url(
     explicit: str = "",
     req_headers: Mapping[str, str] | None = None,
     *,
-    require_public: bool = False,
-    allow_local_default: bool = True,
+    require_public: bool = True,
+    allow_local_default: bool = False,
 ) -> str:
     """Resolve the canonical external origin for generated links.
 

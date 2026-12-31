@@ -1852,6 +1852,12 @@ class DreamReActAgent:
                     shutil.copy2(self.ops_memory_dir / "evidence_pack.json", stage_dir / "evidence_pack.json")
 
                 val_res = dval.validate_dream_outputs(stage_dir, self.db_path, self.vault_dir)
+                from apps.mcp_tools import TOOLS as _LIVE_TOOLS
+                from plugins.org_proactive.governance_gates import validate_hot_rules_availability
+                missing_tools = validate_hot_rules_availability(hot_md, {t["name"] for t in _LIVE_TOOLS})
+                if missing_tools:
+                    val_res["passed"] = False
+                    val_res.setdefault("errors", []).append(f"HOT_RULES 引用了未注册 MCP 工具: {', '.join(missing_tools)}")
                 if not val_res["passed"]:
                     return {
                         "ok": False,

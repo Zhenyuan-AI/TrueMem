@@ -1245,13 +1245,17 @@ def ingest_workspaces_to_archive(
                                 skipped += 1
                                 continue
 
-                        # 2. 常规文本/表格/日志/MD/JSONL 文件
+                        # 2. 常规文本/表格/日志/MD/JSONL 文件（统一启用 PII/CVV 脱敏 + 导入完整性防截断校验）
                         raw_text = raw_bytes.decode("utf-8", errors="replace")
-                        cleaned = pii_sanitizer.sanitize_text(raw_text, redact_pii=False, fix_homophone=False)
+                        cleaned = pii_sanitizer.sanitize_text(raw_text, redact_pii=True, fix_homophone=False)
                         mtime_dt = dt.datetime.fromtimestamp(fp.stat().st_mtime, tz=_CST_TZ)
                         date_s, ts_full = _extract_date_and_time(rel, cleaned, mtime_dt)
                         title = _extract_title(rel, cleaned)
                         turns = _parse_file_turns(rel, cleaned, ts_full)
+                        from plugins.memory_chain.data_sovereignty import validate_import_completeness
+                        imp_chk = validate_import_completeness(cleaned, turns)
+                        if not imp_chk.get("ok"):
+                            details.append({"bot": bot_name, "path": rel, "action": "completeness_warning", "warnings": imp_chk.get("warnings", [])})
                         summary = re.sub(r"\s+", " ", cleaned)[:180]
                         sid = "ws_" + hashlib.sha256(state_key.encode("utf-8")).hexdigest()[:16]
                         existed = store.conn.execute("SELECT 1 FROM sessions WHERE session_id = ?", (sid,)).fetchone() is not None

@@ -306,6 +306,12 @@ def dispatch_v1_http(
         tapp = PersonalTransferGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
         extra = [(b"x-truemem-role", base_role.encode("ascii"))]
         return _invoke_asgi_sync(tapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
+    if path.startswith("/v1/sovereignty/"):
+        from apps.gateway.sovereignty_http import SovereigntyGatewayApp
+
+        sapp = SovereigntyGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
+        extra = [(b"x-truemem-role", base_role.encode("ascii"))]
+        return _invoke_asgi_sync(sapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
     if path.startswith("/v1/releases"):
         from apps.gateway.releases_http import ReleasesGatewayApp
 

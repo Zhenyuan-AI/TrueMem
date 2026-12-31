@@ -822,7 +822,7 @@ def _verify_boss_approval(secret_in: str) -> bool:
     from plugins.org_proactive.audit_closure_gates import verify_owner_signed_release
     if verify_owner_signed_release(OPS, cand, expected_scope="oauth_approve", consume=True).get("valid"):
         return True
-    return len(cand) == 6 and cand.isdigit() and bool(provenance_auth.verify_owner_totp(OPS, cand).get("ok"))
+    return len(cand) == 6 and cand.isdigit() and bool(provenance_auth.verify_owner_totp_code(OPS, cand).get("ok"))
 
 
 def oauth_issue_code(
@@ -2244,7 +2244,10 @@ def hot_rules() -> str:
         return ""
     upd, stale = _file_freshness_info(p)
     body = p.read_text(encoding="utf-8")
-    note = f"（最后更新：{upd}{' · 已超 36h 未刷新' if stale else ''}）\n\n"
+    from plugins.org_proactive.governance_gates import validate_hot_rules_availability
+    missing_tools = validate_hot_rules_availability(body, {t["name"] for t in TOOLS})
+    warn = f" · [工具门禁告警：缺失 {', '.join(missing_tools)}]" if missing_tools else ""
+    note = f"（最后更新：{upd}{' · 已超 36h 未刷新' if stale else ''}{warn}）\n\n"
     return note + body
 
 
@@ -2399,7 +2402,10 @@ def get_my_work(agent: str, *, skip_checkin: bool = False) -> dict:
     with _TICKET_LOCK:
         _all_raw_tks = _load_tickets_unlocked()
         _release_stale_public_claims_unlocked(_all_raw_tks)
-    all_visible = list_tickets(limit=200, viewer=ag, _preloaded_items=_all_raw_tks)
+    _active_raw = [t for t in _all_raw_tks if str(t.get("state") or "").strip().lower() not in ("done", "superseded", "cancelled")]
+    all_visible = list_tickets(limit=max(200, len(_active_raw) + 20), viewer=ag, _preloaded_items=_active_raw)
+    _done_recent_raw = [t for t in _all_raw_tks if str(t.get("state") or "").strip().lower() in ("review", "done")][-25:]
+    _recent_vis = list_tickets(limit=8, viewer=ag, _preloaded_items=_done_recent_raw)
     open_tks = [t for t in all_visible if str(t.get("to") or "").strip().lower() == ag_low and str(t.get("state") or "") == "open"]
     prog_tks = [t for t in all_visible if str(t.get("to") or "").strip().lower() == ag_low and str(t.get("state") or "") == "in_progress"]
     review_tks = [t for t in all_visible if str(t.get("state") or "") == "review" and (str(t.get("reviewer") or "").strip().lower() == ag_low or str(t.get("to") or "").strip().lower() == ag_low)]
@@ -2517,18 +2523,10 @@ def get_my_work(agent: str, *, skip_checkin: bool = False) -> dict:
                     "standing_approval": True,
                 }
             )
-        elif st_v in ("review", "done") and len(recent_deliverables) < 8:
-            recent_deliverables.append(
-                {
-                    "id": tid_v,
-                    "to": t.get("to"),
-                    "state": st_v,
-                    "title": str(t.get("title") or "")[:72],
-                    "doc_session_id": str(t.get("doc_session_id") or ""),
-                    "result": str(t.get("result") or "")[:120],
-                    "updated_at": str(t.get("updated_at") or ""),
-                }
-            )
+    recent_deliverables = [
+        {"id": str(t.get("id") or ""), "to": t.get("to"), "state": str(t.get("state") or ""), "title": str(t.get("title") or "")[:72], "doc_session_id": str(t.get("doc_session_id") or ""), "result": str(t.get("result") or "")[:120], "updated_at": str(t.get("updated_at") or "")}
+        for t in _recent_vis[:8]
+    ]
     my_direct_open_cnt = len(open_tks)
     my_direct_l1_cnt = sum(1 for t in open_tks if bool(t.get("standing_approval", True)))
     my_direct_l2_cnt = my_direct_open_cnt - my_direct_l1_cnt

@@ -412,6 +412,7 @@ def run_e2e_suite() -> None:
                 page.wait_for_selector(".ade-ring-svg", state="visible", timeout=10000)
                 page.wait_for_timeout(200)
                 assert page.locator(".ade-mob-nav .ade-mob-ico svg").count() == 5, "Mobile 5-tab bar must render 5 inline SVGs"
+                assert page.locator('[data-testid="ade-legacy-link"]').get_attribute("href") == "/legacy", "Legacy switch button must point to /legacy"
                 assert page.locator('[data-testid="ade-version-badge"]').inner_text() == rail_ver, "Legacy / and /ade version badge must match identically"
                 # Verify live CSS Theme Token switching (paper -> warm -> dark)
                 theme_btn = page.locator('[data-testid="ade-theme-toggle"]')
@@ -423,6 +424,11 @@ def run_e2e_suite() -> None:
                 assert page.locator('.ade-shell[data-theme="dark"]').count() == 1
                 theme_btn.click()
                 assert page.locator('.ade-shell[data-theme="paper"]').count() == 1
+                art_dir_env = os.environ.get("TRUEMEM_E2E_ARTIFACT_DIR", "").strip()
+                art_dir = Path(art_dir_env) if art_dir_env else None
+                if art_dir:
+                    art_dir.mkdir(parents=True, exist_ok=True)
+                mob_metrics: list[dict] = []
                 for tab_idx, expected_sel in ((0, ".ade-ring-svg"), (1, ".ade-subbar-strip"), (2, ".ade-stage-title"), (3, ".ade-stage-title"), (4, ".ade-stage-title")):
                     page.locator(".ade-mob-nav .ade-mob-tab").nth(tab_idx).click()
                     page.wait_for_selector(expected_sel, state="visible", timeout=8000)
@@ -442,6 +448,20 @@ def run_e2e_suite() -> None:
                         return bad;
                     }""")
                     assert small_controls == [], f"/ade 390px controls <44px on tab {tab_idx}: {small_controls}"
+                    if art_dir:
+                        shot_name = f"mobile_390px_tab_{tab_idx}.png"
+                        page.screenshot(path=str(art_dir / shot_name), full_page=False)
+                        min_h = page.evaluate("""() => {
+                            let mh = 999;
+                            for (const el of document.querySelectorAll('.ade-mob-tab, .ade-btn, .ade-select, .ade-pill, .ade-subtab, .ade-icon-btn')) {
+                                const r = el.getBoundingClientRect();
+                                const st = window.getComputedStyle(el);
+                                if (r.width === 0 || r.height === 0 || st.display === 'none' || st.visibility === 'hidden') continue;
+                                if (r.height < mh) mh = Math.round(r.height * 10) / 10;
+                            }
+                            return mh === 999 ? null : mh;
+                        }""")
+                        mob_metrics.append({"tab_idx": tab_idx, "viewport": "390x844", "overflow_px": ov_ade, "min_control_height_px": min_h, "screenshot": shot_name})
                     if tab_idx == 3:
                         # Mobile 390px Task Hall filter-switch regression: switching pills immediately updates DOM & keeps 0 overflow
                         assert page.locator(".ade-row-card").count() == 16, f"Expected 16 active tickets on 390px, got {page.locator('.ade-row-card').count()}"
@@ -455,6 +475,8 @@ def run_e2e_suite() -> None:
                         page.wait_for_selector(".ade-row-card", state="visible", timeout=5000)
                         ov_filter = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
                         assert ov_filter <= 2, f"/ade 390px Task Hall filter switch overflow={ov_filter}px"
+                if art_dir:
+                    (art_dir / "mobile_390px_metrics.json").write_text(json.dumps({"viewport": "390x844", "tabs": mob_metrics, "status": "PASS"}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 # v6.14.6 regression (TK-A8E87D): mobile Settings & Search reachable + accessible modal (role=dialog, aria-modal, Escape close, body scroll lock)
                 mob_set_btn = page.locator('[data-testid="ade-mob-settings-btn"]')
                 mob_set_btn.wait_for(state="visible", timeout=5000)

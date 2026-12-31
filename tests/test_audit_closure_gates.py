@@ -192,6 +192,45 @@ class TestAuditClosureGates(unittest.TestCase):
         self.assertEqual(bf2["processed"], 0)
         self.assertEqual(bf2["skipped"], 1)
 
+    def test_get_my_work_no_200_truncation_and_public_url_fail_closed_default(self) -> None:
+        import os
+        import mcp_http_server as mhttp
+        from core.public_url import resolve_public_base_url
+
+        # 1. resolve_public_base_url defaults to require_public=True, allow_local_default=False
+        old_pub = os.environ.pop("TRUEMEM_PUBLIC_URL", None)
+        old_alw = os.environ.pop("TRUEMEM_ALLOW_LOCALHOST_URL", None)
+        try:
+            with self.assertRaises(RuntimeError):
+                resolve_public_base_url()
+        finally:
+            if old_pub is not None:
+                os.environ["TRUEMEM_PUBLIC_URL"] = old_pub
+            if old_alw is not None:
+                os.environ["TRUEMEM_ALLOW_LOCALHOST_URL"] = old_alw
+
+        # 2. get_my_work with 250 done tickets + 5 old in_progress + 13 to=boss open/blocked -> ZERO truncation
+        old_ops, old_db, old_ws = mhttp.OPS, mhttp.DB, mhttp.WORKSPACES
+        ws_dir = self.root / "workspaces"
+        (ws_dir / "worker-z").mkdir(parents=True, exist_ok=True)
+        (self.ops / "agent_tokens.json").write_text(json.dumps({"boss": "tb", "worker-z": "tz"}), encoding="utf-8")
+        (self.ops / "member_meta.json").write_text(json.dumps({"worker-z": {"tier": "coordinator", "scopes": ["memory:read", "ticket:access"]}}), encoding="utf-8")
+        tks = []
+        for i in range(5):
+            tks.append({"id": f"T-OLD-PROG-{i}", "to": "worker-z", "state": "in_progress", "title": f"Old active {i}", "created_by": "boss", "updated_at": "2026-12-01 10:00:00 +08:00"})
+        for i in range(13):
+            tks.append({"id": f"T-BOSS-{i}", "to": "boss", "state": "blocked" if i == 0 else "open", "title": f"Boss pending {i}", "created_by": "worker-z", "updated_at": "2026-12-02 10:00:00 +08:00"})
+        for i in range(250):
+            tks.append({"id": f"T-DONE-{i}", "to": "worker-z", "state": "done", "title": f"Done {i}", "created_by": "boss", "updated_at": f"2026-12-31 12:{i // 60:02d}:{i % 60:02d} +08:00"})
+        (self.ops / "tickets.json").write_text(json.dumps(tks), encoding="utf-8")
+        mhttp.OPS, mhttp.DB, mhttp.WORKSPACES = self.ops, self.db, ws_dir
+        try:
+            res = mhttp.get_my_work("worker-z", skip_checkin=True)
+            self.assertEqual(len(res["my_in_progress_tickets"]), 5)
+            self.assertEqual(res["rsi_radar"]["awaiting_boss_breakdown"]["to_boss_open_or_blocked"], 13)
+        finally:
+            mhttp.OPS, mhttp.DB, mhttp.WORKSPACES = old_ops, old_db, old_ws
+
 
 if __name__ == "__main__":
     unittest.main()

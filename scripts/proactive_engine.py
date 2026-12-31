@@ -762,24 +762,16 @@ def _adopt_rule_into_hot_rules(
                 if st.get_session_row(sid):
                     valid_sids.append(sid)
 
-    new_rule = {
-        "id": new_rid,
-        "track": clean_track,
-        "title": clean_title,
-        "body": clean_body,
-        "sessions": valid_sids,
-        "verified_date": today,
-        "supersedes": "",
-    }
-    all_rules = list(existing_rules) + [new_rule]
-    if len(all_rules) > 22:
-        all_rules = all_rules[-22:]
-
+    new_rule = {"id": new_rid, "track": clean_track, "title": clean_title, "body": clean_body, "sessions": valid_sids, "verified_date": today, "supersedes": ""}
+    all_rules = (list(existing_rules) + [new_rule])[-22:]
     rendered = _render_hot_rules_compact(all_rules, today)
     if len(rendered.splitlines()) > dval.MAX_HOT_RULES_LINES:
-        all_rules = all_rules[-16:]
-        rendered = _render_hot_rules_compact(all_rules, today)
-
+        rendered = _render_hot_rules_compact(all_rules[-16:], today)
+    from apps.mcp_tools import TOOLS as _LIVE_TOOLS
+    from plugins.org_proactive.governance_gates import validate_hot_rules_availability
+    missing_tools = validate_hot_rules_availability(rendered, {t["name"] for t in _LIVE_TOOLS})
+    if missing_tools:
+        return {"ok": False, "error": f"HOT_RULES 引用了未注册工具: {', '.join(missing_tools)}", "missing_tools": missing_tools}
     hot_p.write_text(rendered, encoding="utf-8")
     try:
         dagent.create_memory_snapshot(ops_memory_dir, trigger_mode="proactive_adopt", note=f"after_proactive_adopt:{new_rid}")

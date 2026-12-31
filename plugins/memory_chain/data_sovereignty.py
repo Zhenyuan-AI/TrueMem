@@ -94,7 +94,7 @@ def validate_import_completeness(
     char_ratio = round(parsed_chars / raw_chars, 4) if raw_chars > 0 else 1.0
 
     if inferred_declared is not None and inferred_declared > 0:
-        if actual_count < int(inferred_declared * 0.85):
+        if actual_count < int(inferred_declared * 0.95):
             truncated = True
             warnings.append(
                 f"declared_count_mismatch: header declared {inferred_declared} items, parser extracted only {actual_count}"
@@ -138,13 +138,15 @@ def build_sovereign_export_manifest(
     soul_chain_p = ops_dir / "soul_chain.json"
     soul_chain_sha = _sha256_file(soul_chain_p) if soul_chain_p.is_file() else ""
 
+    safe_dotfiles = {".gitignore", ".editorconfig", ".env.example", ".assetsignore"}
     ws_files: list[dict[str, Any]] = []
     if workspaces_dir.is_dir():
         for p in sorted(workspaces_dir.rglob("*")):
             if not p.is_file():
                 continue
             rel = p.relative_to(workspaces_dir).as_posix()
-            if rel.startswith(".") or "/." in rel:
+            parts = rel.split("/")
+            if any(seg.startswith(".") and seg not in safe_dotfiles for seg in parts):
                 continue
             ws_files.append({"path": rel, "size": p.stat().st_size, "sha256": _sha256_file(p)})
 

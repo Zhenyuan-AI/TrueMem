@@ -716,6 +716,25 @@ class TestMcpHttpServer(unittest.TestCase):
             },
         )
         self.assertEqual(st_reject, 403)
+        # Invalid 6-digit TOTP MUST also return clean 403 (never 500/502 AttributeError)
+        st_bad_totp, bad_totp_body = self._req(
+            "POST",
+            "/oauth/authorize",
+            body={
+                "client_id": cid,
+                "redirect_uri": "https://client.example/cb",
+                "state": "xyz99",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "agent_name": "oauth-bot",
+                "department": "qa",
+                "tier": "executor",
+                "scopes": ["memory:read", "memory:write", "ticket:access"],
+                "boss_secret": "000000",
+            },
+        )
+        self.assertEqual(st_bad_totp, 403)
+        self.assertIn("授权码无效或已失效", str(bad_totp_body.get("error") or ""))
         pair_code = "pair_once_998877"
         (mhttp.OPS / "pair.json").write_text(json.dumps([{"agent": "boss", "code": pair_code, "exp": __import__("time").time() + 600}]), encoding="utf-8")
         st_az, az = self._req(
