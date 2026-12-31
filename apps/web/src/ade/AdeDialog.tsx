@@ -11,6 +11,8 @@ function getFocusables(root: HTMLElement): HTMLElement[] {
   )
 }
 
+let _openDialogCount = 0
+
 export function AdeDialog({
   open,
   title,
@@ -24,11 +26,13 @@ export function AdeDialog({
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     if (!open) return
     triggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const prevOverflow = document.body.style.overflow
+    _openDialogCount += 1
     document.body.style.overflow = 'hidden'
 
     const focusTimer = window.setTimeout(() => {
@@ -41,7 +45,7 @@ export function AdeDialog({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
-        onClose()
+        onCloseRef.current()
         return
       }
       if (e.key === 'Tab') {
@@ -71,12 +75,15 @@ export function AdeDialog({
     return () => {
       window.clearTimeout(focusTimer)
       window.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = prevOverflow
+      _openDialogCount = Math.max(0, _openDialogCount - 1)
+      if (_openDialogCount === 0) {
+        document.body.style.overflow = ''
+      }
       if (triggerRef.current && typeof triggerRef.current.focus === 'function') {
         triggerRef.current.focus()
       }
     }
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
 
