@@ -93,6 +93,35 @@ class TestV6142SecurityAndContractFixes(unittest.TestCase):
         self.assertEqual(_resolve_web_role("qa_sandbox", False), "qa_sandbox")
         self.assertEqual(_resolve_web_role("boss", False), "owner")
         self.assertEqual(_resolve_web_role("worker-1", True), "worker")
+        # Ordinary non-owner web user MUST get least-privilege 'worker', never 'owner'
+        self.assertEqual(_resolve_web_role("regular_web_user", False, self.ops), "worker")
+        (self.ops / "owner_auth.json").write_text(json.dumps({"username": "space_admin"}), encoding="utf-8")
+        self.assertEqual(_resolve_web_role("space_admin", False, self.ops), "owner")
+        self.assertEqual(_resolve_web_role("space_admin", True, self.ops), "worker")
+
+        # Full /v1/* unauthorized matrix (empty actor -> 401 across all gateways)
+        for u_path in (
+            "/v1/bootstrap",
+            "/v1/tickets/page",
+            "/v1/personal-transfer",
+            "/v1/alumni/page",
+            "/v1/org/governance",
+            "/v1/sovereignty/status",
+            "/v1/verify/audit",
+        ):
+            st_u, _, _ = dispatch_v1_http(self.ops, "GET", u_path, "", {"x-truemem-role": "owner"})
+            self.assertEqual(st_u, 401, f"Empty actor with forged role header must get 401 on {u_path}, got {st_u}")
+
+        # Ordinary web user forging x-truemem-role: owner MUST be stripped and denied (403) on owner-only endpoints
+        for f_method, f_path in (
+            ("GET", "/v1/personal-transfer"),
+            ("GET", "/v1/alumni/page"),
+            ("POST", "/v1/org/governance/veto"),
+        ):
+            st_f, _, _ = dispatch_v1_http(
+                self.ops, f_method, f_path, "", {"x-truemem-role": "owner"}, b"{}", web_user="regular_web_user", is_bot_token=False
+            )
+            self.assertEqual(st_f, 403, f"Ordinary web user forging owner header must get 403 on {f_method} {f_path}, got {st_f}")
 
         # Empty web_user (default) MUST fail closed with 401, never escalate to owner
         st_anon, _, _ = dispatch_v1_http(self.ops, "GET", "/v1/bootstrap", "", {})

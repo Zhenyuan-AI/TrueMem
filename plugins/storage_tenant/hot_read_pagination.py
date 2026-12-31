@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from core.contracts.ticket_taxonomy import infer_ticket_kind
 from plugins.storage_tenant.hot_read_index import HotReadIndex
 
 _SYNC_LOCK = threading.Lock()
@@ -157,6 +158,7 @@ def query_tickets_page(
     state: str = "",
     assignee: str = "",
     priority: str = "",
+    kind: str = "",
     q: str = "",
     limit: int = 50,
     cursor: str = "",
@@ -165,10 +167,13 @@ def query_tickets_page(
     t0 = time.perf_counter()
     lim = max(1, min(int(limit or 50), 200))
     offset = decode_cursor(cursor)
-    st_f = str(state or "").strip().lower()
-    asg_f = str(assignee or "").strip()
-    pri_f = str(priority or "").strip().lower()
-    q_f = str(q or "").strip()
+    st_f, asg_f, pri_f, kind_f, q_f = (
+        str(state or "").strip().lower(),
+        str(assignee or "").strip(),
+        str(priority or "").strip().lower(),
+        str(kind or "").strip().lower(),
+        str(q or "").strip(),
+    )
 
     db_path = ensure_tickets_wal_synced(ops_dir)
     con = sqlite3.connect(str(db_path), timeout=3.0)
@@ -202,32 +207,38 @@ def query_tickets_page(
 
         where_sql = " AND ".join(conds)
         join_sql = "tickets t LEFT JOIN ticket_payloads p ON p.ticket_id=t.ticket_id AND p.tenant_id=t.tenant_id"
-        total_matched = int(con.execute(f"SELECT COUNT(*) FROM {join_sql} WHERE {where_sql}", params).fetchone()[0])
-        rows = con.execute(
-            f"SELECT p.payload_json FROM {join_sql} WHERE {where_sql} ORDER BY t.updated_at DESC, t.ticket_id DESC LIMIT ? OFFSET ?",
-            [*params, lim + 1, offset],
-        ).fetchall()
-        has_more = len(rows) > lim
-        items: list[dict[str, Any]] = []
-        for r in rows[:lim]:
-            if r["payload_json"]:
-                obj = json.loads(r["payload_json"])
-                items.append({
-                    "id": obj.get("id") or obj.get("ticket_id") or "",
-                    "title": obj.get("title") or "",
-                    "state": obj.get("state") or "open",
-                    "priority": obj.get("priority") or "normal",
-                    "to": obj.get("to") or obj.get("assignee") or "",
-                    "created_by": obj.get("created_by") or "",
-                    "reviewer": obj.get("reviewer") or "",
-                    "ticket_ref": obj.get("ticket_ref") or "",
-                    "needs_boss": bool(obj.get("needs_boss")),
-                    "risk_tier": obj.get("risk_tier") or "",
-                    "updated_at": obj.get("updated_at") or "",
-                    "created_at": obj.get("created_at") or "",
-                    "status_text": str(obj.get("status_text") or "")[:300],
-                    "result": str(obj.get("result") or "")[:300],
-                })
+        if kind_f and kind_f != "all":
+            all_rows = con.execute(
+                f"SELECT p.payload_json FROM {join_sql} WHERE {where_sql} ORDER BY t.updated_at DESC, t.ticket_id DESC",
+                params,
+            ).fetchall()
+            matched_objs = [
+                obj for r in all_rows if r["payload_json"]
+                for obj in (json.loads(r["payload_json"]),)
+                if (infer_ticket_kind(obj) != "standing" if kind_f == "sprint" else infer_ticket_kind(obj) == kind_f)
+            ]
+            total_matched = len(matched_objs)
+            page_objs = matched_objs[offset : offset + lim]
+            has_more = (offset + lim) < total_matched
+        else:
+            total_matched = int(con.execute(f"SELECT COUNT(*) FROM {join_sql} WHERE {where_sql}", params).fetchone()[0])
+            rows = con.execute(
+                f"SELECT p.payload_json FROM {join_sql} WHERE {where_sql} ORDER BY t.updated_at DESC, t.ticket_id DESC LIMIT ? OFFSET ?",
+                [*params, lim + 1, offset],
+            ).fetchall()
+            has_more = len(rows) > lim
+            page_objs = [json.loads(r["payload_json"]) for r in rows[:lim] if r["payload_json"]]
+        items = [{
+            "id": o.get("id") or o.get("ticket_id") or "", "title": o.get("title") or "",
+            "state": o.get("state") or "open", "priority": o.get("priority") or "normal",
+            "ticket_kind": infer_ticket_kind(o), "parent_id": str(o.get("parent_id") or ""),
+            "depends_on": o.get("depends_on") if isinstance(o.get("depends_on"), list) else [],
+            "to": o.get("to") or o.get("assignee") or "", "created_by": o.get("created_by") or "",
+            "reviewer": o.get("reviewer") or "", "ticket_ref": o.get("ticket_ref") or "",
+            "needs_boss": bool(o.get("needs_boss")), "risk_tier": o.get("risk_tier") or "",
+            "updated_at": o.get("updated_at") or "", "created_at": o.get("created_at") or "",
+            "status_text": str(o.get("status_text") or "")[:300], "result": str(o.get("result") or "")[:300],
+        } for o in page_objs]
         next_cursor = encode_cursor(offset + lim) if has_more else ""
         return {
             "ok": True,

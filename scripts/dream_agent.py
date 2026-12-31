@@ -1870,14 +1870,15 @@ class DreamReActAgent:
                         "instruction": "请根据上述硬门控报错修正规则（替换掉相对时间词或虚假 session_id，精简至<=100行），然后重新调用 commit_dream_memory。",
                     }
 
-                # 首次写入前先给旧仓留存一份 baseline 不可变快照，确保任何时候都能一键回滚到做梦前
+                # 每次写入前均先留存旧版不可变快照（首次标为 baseline，后续每次写前均为 pre_dream_commit）
                 self.ops_memory_dir.mkdir(parents=True, exist_ok=True)
-                if (self.ops_memory_dir / "HOT_RULES.md").exists() and not list_memory_snapshots(self.ops_memory_dir, limit=1):
+                if (self.ops_memory_dir / "HOT_RULES.md").exists():
+                    _snap_mode = "pre_dream_commit" if list_memory_snapshots(self.ops_memory_dir) else "baseline"
                     create_memory_snapshot(
                         self.ops_memory_dir,
-                        trigger_mode="baseline",
-                        model="initial",
-                        note="首次启用可回滚版本控制前的初始记忆基线",
+                        trigger_mode=_snap_mode,
+                        model="pre_write_guard",
+                        note="做梦写入前的热规则写前自动备份快照",
                     )
 
                 # 校验全过：原子晋升候选新仓至真实 ops_memory/

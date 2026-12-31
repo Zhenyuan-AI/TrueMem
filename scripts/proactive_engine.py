@@ -1521,9 +1521,11 @@ def run_driver(
         }
         if clean_tp:
             card["ticket_proposal"] = clean_tp
+            from plugins.org_proactive.tripartite_governance import is_backlog_drain_active
             if (
                 dispatch_mode == "auto_team"
                 and eff_risk == "L1"
+                and not is_backlog_drain_active(ops_memory_dir)
                 and bool(cfg_eng.get("auto_dispatch_l1", False))
                 and _count_today_dream_auto_tickets(ops_memory_dir) < max(0, int(cfg_eng.get("auto_dispatch_daily_cap") or 10))
             ):

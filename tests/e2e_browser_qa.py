@@ -470,7 +470,9 @@ def run_e2e_suite() -> None:
                         }""")
                         mob_metrics.append({"tab_idx": tab_idx, "viewport": "390x844", "overflow_px": ov_ade, "min_control_height_px": min_h, "screenshot": shot_name})
                     if tab_idx == 3:
-                        # Mobile 390px Task Hall filter-switch regression: switching pills immediately updates DOM & keeps 0 overflow
+                        # Mobile 390px Task Hall filter-switch + S6/S8 tripartite bar regression
+                        page.wait_for_selector('[data-testid="ade-tripartite-bar"]', state="visible", timeout=5000)
+                        page.wait_for_selector('[data-testid="ade-kind-strip"]', state="visible", timeout=5000)
                         assert page.locator(".ade-row-card").count() == 16, f"Expected 16 active tickets on 390px, got {page.locator('.ade-row-card').count()}"
                         page.locator(".ade-pill", has_text="待领").click()
                         page.wait_for_selector("text=当前筛选下没有匹配的工单", state="visible", timeout=5000)

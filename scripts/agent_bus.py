@@ -438,10 +438,12 @@ def send_bus_event(
                 circuit_broken = True
                 circuit_reason = "同线程 60 秒内交互过频（>=8 条），已自动熔断防刷屏并转报 boss"
 
-        # If circuit broken, redirect to boss as escalate & do not wake other bots
         if circuit_broken:
-            expanded_to = ["boss"]
-            intent_clean = "escalate"
+            expanded_to, intent_clean = ["boss"], "escalate"
+        else:
+            from plugins.org_proactive.bus_noise_guard import evaluate_bus_noise_guard
+            _sup = evaluate_bus_noise_guard(ops_dir, sender_norm=from_norm, expanded_to=expanded_to, intent=intent_clean, topic=topic_clean, message=msg_clean, events=events, now_ts=now_ts)
+            if _sup is not None: return _sup
 
         store["seq"] = int(store.get("seq") or 0) + 1
         seq_no = store["seq"]

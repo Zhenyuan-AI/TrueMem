@@ -148,6 +148,40 @@ def check_boundaries(repo_root: Path = ROOT, max_lines: int = MAX_LINES) -> list
                     f"[MONOLITH_RATCHET] {rel_path}: {cnt} lines > ratchet ceiling {max_allowed} (extract to plugins/ or apps/)"
                 )
 
+    # Enforce S4 anti-island check: every non-init Python module in plugins/ MUST be reachable from prod code (apps/ or scripts/)
+    legacy_island_allowlist = {
+        "plugins/prescription_gate/materia_medica.py",
+        "plugins/wuxing_diagnosis/providers/doctrine_provider.py",
+    }
+    plugins_dir = repo_root / "plugins"
+    if plugins_dir.is_dir() and ((repo_root / "apps").is_dir() or (repo_root / "scripts").is_dir()):
+        prod_blobs: list[str] = []
+        for src_dir in ("apps", "scripts", "plugins"):
+            sd = repo_root / src_dir
+            if not sd.is_dir():
+                continue
+            for pf in sd.rglob("*.py"):
+                if "__pycache__" in pf.parts:
+                    continue
+                prod_blobs.append(f"{pf.relative_to(repo_root).as_posix()}::{pf.read_text(encoding='utf-8', errors='ignore')}")
+        for pf in sorted(plugins_dir.rglob("*.py")):
+            if "__pycache__" in pf.parts or pf.name == "__init__.py":
+                continue
+            rel_p = pf.relative_to(repo_root).as_posix()
+            if rel_p in legacy_island_allowlist:
+                continue
+            mod_stem = pf.stem
+            # Allow CLI-entry backfill/sync scripts that declare `if __name__ == "__main__":`
+            own_txt = pf.read_text(encoding="utf-8", errors="ignore")
+            if 'if __name__ == "__main__":' in own_txt:
+                continue
+            referenced = any(
+                (not blob.startswith(f"{rel_p}::")) and (mod_stem in blob)
+                for blob in prod_blobs
+            )
+            if not referenced:
+                violations.append(f"[ISLAND_PLUGIN_MODULE] {rel_p} has zero production references outside tests/")
+
     return violations
 
 

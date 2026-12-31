@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import mimetypes
 import os
 import secrets
@@ -160,7 +161,7 @@ def call_relay_asgi_sync(
     req_headers: dict[str, str],
     body: bytes = b"",
     *,
-    actor_role: str = "owner",
+    actor_role: str = "worker",
     worker_id: str = "",
 ) -> tuple[int, list[tuple[str, str]], bytes]:
     """Invoke RelayGatewayApp with strict owner vs worker scope isolation and bounded /stream."""
@@ -205,22 +206,39 @@ def call_teams_asgi_sync(
     return _invoke_asgi_sync(_TEAMS_APP, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
 
 
-def _resolve_web_role(web_user: str, is_bot_token: bool) -> str:
-    """Resolve authenticated HTTP session role strictly (fail-closed for empty, QA sandbox & bots).
+def _configured_owner_username(ops_dir: Path | None) -> str:
+    if ops_dir is None:
+        return ""
+    fp = Path(ops_dir) / "owner_auth.json"
+    if not fp.is_file():
+        return ""
+    try:
+        obj = json.loads(fp.read_text(encoding="utf-8"))
+        return str(obj.get("username") or "").strip().lower() if isinstance(obj, dict) else ""
+    except Exception:
+        return ""
+
+
+def _resolve_web_role(web_user: str, is_bot_token: bool, ops_dir: Path | None = None) -> str:
+    """Resolve authenticated HTTP session role strictly (fail-closed for empty, QA sandbox, bots & ordinary web users).
 
     - Empty / missing actor ALWAYS resolves to `anonymous` (rejected with 401).
     - QA sandbox sessions (`qa_*` / `qa_sandbox`) NEVER receive `owner` privileges.
-    - Bot Bearer tokens receive `worker` unless explicitly `boss`/`owner`/`master`.
-    - Authenticated non-QA owner web sessions receive `owner`.
+    - Explicit owner handles (`boss`/`owner`/`master`) or configured owner_auth.json username (non-bot) receive `owner`.
+    - All other authenticated bots or ordinary web users receive least-privilege `worker`.
     """
     u = str(web_user or "").strip().lower()
     if not u:
         return "anonymous"
     if u == "qa_sandbox" or u.startswith("qa_"):
         return "qa_sandbox"
-    if is_bot_token:
-        return "owner" if u in ("boss", "owner", "master") else "worker"
-    return "owner"
+    if u in ("boss", "owner", "master"):
+        return "owner"
+    if (not is_bot_token) and ops_dir is not None:
+        owner_u = _configured_owner_username(ops_dir)
+        if owner_u and u == owner_u:
+            return "owner"
+    return "worker"
 
 
 def dispatch_v1_http(
@@ -235,7 +253,7 @@ def dispatch_v1_http(
     is_bot_token: bool = False,
 ) -> tuple[int, list[tuple[str, str]], bytes] | None:
     """Unified /v1/* HTTP router with strict fail-closed owner vs qa_sandbox vs bot-token isolation."""
-    base_role = _resolve_web_role(web_user, is_bot_token)
+    base_role = _resolve_web_role(web_user, is_bot_token, ops_dir)
     if base_role == "anonymous":
         err_body = b'{"ok":false,"error":"unauthorized: missing authenticated actor"}'
         return 401, [("content-type", "application/json; charset=utf-8")], err_body
@@ -272,7 +290,7 @@ def dispatch_v1_http(
 
         dapp = DailyReportsGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
         extra = [
-            (b"x-truemem-actor", str(web_user or "owner").encode("utf-8")),
+            (b"x-truemem-actor", str(web_user or "").encode("utf-8")),
             (b"x-truemem-role", base_role.encode("ascii")),
         ]
         return _invoke_asgi_sync(dapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
@@ -312,6 +330,15 @@ def dispatch_v1_http(
         sapp = SovereigntyGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
         extra = [(b"x-truemem-role", base_role.encode("ascii"))]
         return _invoke_asgi_sync(sapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
+    if path.startswith("/v1/org/"):
+        from apps.gateway.org_governance_http import OrgGovernanceGatewayApp
+
+        gapp = OrgGovernanceGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
+        extra = [
+            (b"x-truemem-actor", str(web_user or "").encode("utf-8")),
+            (b"x-truemem-role", base_role.encode("ascii")),
+        ]
+        return _invoke_asgi_sync(gapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
     if path.startswith("/v1/releases"):
         from apps.gateway.releases_http import ReleasesGatewayApp
 
@@ -330,7 +357,7 @@ def dispatch_v1_http(
                 pub_base = f"{proto_v}://{host_v.split(',')[0].strip()}"
         rapp = ReleasesGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
         extra = [
-            (b"x-truemem-actor", str(web_user or "owner").encode("utf-8")),
+            (b"x-truemem-actor", str(web_user or "").encode("utf-8")),
             (b"x-truemem-role", role.encode("utf-8")),
             (b"x-truemem-base-url", pub_base.encode("ascii", errors="ignore")),
         ]
@@ -349,7 +376,7 @@ def dispatch_v1_http(
             query_string,
             req_headers,
             body,
-            actor=str(web_user or "owner"),
+            actor=str(web_user or ""),
             actor_role=role,
         )
     return None

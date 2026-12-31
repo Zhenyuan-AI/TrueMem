@@ -365,3 +365,133 @@ def _pick_alternate_reviewer(ops_dir: Path, exclude_low: set[str], tickets: list
             cands.append((load_map.get(al, 0), str(ag)))
     cands.sort(key=lambda x: (x[0], x[1]))
     return cands[0][1] if cands else ""
+
+
+def _domain_affinity_score(title: str, meta_entry: dict[str, Any]) -> int:
+    """Score capability/department affinity between a review ticket and a candidate reviewer."""
+    blob = f"{title or ''}".lower()
+    caps = " ".join(str(x).lower() for x in (meta_entry.get("capabilities") or []))
+    dept = str(meta_entry.get("department") or "").lower()
+    role = str(meta_entry.get("role") or "").lower()
+    profile = f"{caps} {dept} {role}"
+    score = 0
+    for kws, prof_kws in (
+        (("安全", "脱敏", "鉴权", "oauth", "waf", "cvv", "ssl", "越权", "security"), ("security", "安全", "免疫", "permission")),
+        (("ui", "手机", "390", "前端", "弹窗", "主题", "css", "按钮", "mobile"), ("ui", "mobile", "browser", "视觉", "界面")),
+        (("镜像", "发版", "公开仓", "license", "readme", "release"), ("version", "release", "发版", "镜像", "ux")),
+        (("热规则", "做梦", "五行", "记忆", "主权", "存储", "sqlite"), ("memory", "记忆", "存储", "审计", "规则")),
+    ):
+        if any(k in blob for k in kws) and any(pk in profile for pk in prof_kws):
+            score += 2
+    return score
+
+
+def rebalance_overloaded_reviews(
+    ops_dir: Path,
+    *,
+    max_per_reviewer: int = 3,
+    online_window_hours: float = 24.0,
+    now_ts: float | None = None,
+) -> list[dict[str, Any]]:
+    """S1 Built-in Watermark Rebalancer: redistribute excess `review` tickets (>max_per_reviewer)
+    across online, low-load independent peers (`peer != to`) with capability affinity matching.
+    """
+    ops = Path(ops_dir)
+    tp = ops / "tickets.json"
+    if not tp.is_file():
+        return []
+    try:
+        tickets = [x for x in json.loads(tp.read_text(encoding="utf-8")) if isinstance(x, dict)]
+        toks = json.loads((ops / "agent_tokens.json").read_text(encoding="utf-8")) if (ops / "agent_tokens.json").is_file() else {}
+        hbs = json.loads((ops / "heartbeats.json").read_text(encoding="utf-8")) if (ops / "heartbeats.json").is_file() else {}
+        mm_raw = json.loads((ops / "member_meta.json").read_text(encoding="utf-8")) if (ops / "member_meta.json").is_file() else {}
+        alumni_raw = json.loads((ops / "alumni_archive.json").read_text(encoding="utf-8")) if (ops / "alumni_archive.json").is_file() else {}
+    except Exception:
+        return []
+    if not isinstance(toks, dict):
+        return []
+    members_meta = mm_raw.get("members", mm_raw) if isinstance(mm_raw, dict) else {}
+    alumni_keys: set[str] = set()
+    if isinstance(alumni_raw, dict):
+        al_items = alumni_raw.get("alumni") or alumni_raw.get("members") or []
+        if isinstance(al_items, list):
+            alumni_keys = {str(x.get("agent") or x.get("handle") or "").strip().lower() for x in al_items if isinstance(x, dict)}
+        elif isinstance(al_items, dict):
+            alumni_keys = {str(k).strip().lower() for k in al_items.keys()}
+
+    cur_ts = time.time() if now_ts is None else float(now_ts)
+    max_age_sec = max(3600.0, float(online_window_hours) * 3600.0)
+    cap = max(1, int(max_per_reviewer))
+
+    # Build online eligible reviewer pool
+    online_pool: list[str] = []
+    for ag in toks.keys():
+        al = str(ag).strip().lower()
+        if not al or al in alumni_keys or al in ("boss", "master", "antigravity", "system", "owner"):
+            continue
+        m_cfg = members_meta.get(ag) or members_meta.get(al) or {}
+        if isinstance(m_cfg, dict) and str(m_cfg.get("schedule_mode") or "").lower() == "on_demand":
+            continue
+        hb_rec = hbs.get(ag) or hbs.get(al) or {}
+        ts_val = _parse_ts(str(hb_rec.get("last_checkin") or hb_rec.get("ts") or "")) if isinstance(hb_rec, dict) else None
+        if ts_val is not None and (cur_ts - ts_val) <= max_age_sec:
+            online_pool.append(str(ag))
+    if len(online_pool) < 2:
+        return []
+
+    by_rev: dict[str, list[dict[str, Any]]] = {}
+    for tk in tickets:
+        if str(tk.get("state") or "").strip().lower() == "review":
+            r = str(tk.get("reviewer") or "").strip()
+            if r:
+                by_rev.setdefault(r, []).append(tk)
+
+    load: dict[str, int] = {ag: len(by_rev.get(ag, [])) for ag in online_pool}
+    moved: list[dict[str, Any]] = []
+    now_s = _now_cst()
+
+    for old_rev, rev_tickets in sorted(by_rev.items(), key=lambda kv: -len(kv[1])):
+        if len(rev_tickets) <= cap:
+            continue
+        # Move oldest tickets first until reviewer drops to cap
+        ordered = sorted(rev_tickets, key=lambda x: str(x.get("updated_at") or x.get("created_at") or ""))
+        excess = len(ordered) - cap
+        for tk in ordered:
+            if excess <= 0:
+                break
+            to_low = str(tk.get("to") or "").strip().lower()
+            title_s = str(tk.get("title") or "")
+            cands: list[tuple[int, int, str]] = []
+            for peer in online_pool:
+                pl = peer.lower()
+                if pl == old_rev.lower() or pl == to_low:
+                    continue
+                if load.get(peer, 0) >= cap:
+                    continue
+                m_cfg = members_meta.get(peer) or members_meta.get(pl) or {}
+                aff = _domain_affinity_score(title_s, m_cfg if isinstance(m_cfg, dict) else {})
+                cands.append((load.get(peer, 0), -aff, peer))
+            if not cands:
+                break
+            cands.sort()
+            chosen = cands[0][2]
+            tk["reviewer"] = chosen
+            tk["updated_at"] = now_s
+            hist = tk.setdefault("history", [])
+            if isinstance(hist, list):
+                hist.append(
+                    {
+                        "ts": now_s,
+                        "by": "system_rebalancer",
+                        "state": "review",
+                        "note": f"待审水位超限(>{cap})系统自动均衡分流：{old_rev} -> {chosen}",
+                    }
+                )
+            load[old_rev] = max(0, load.get(old_rev, len(rev_tickets)) - 1)
+            load[chosen] = load.get(chosen, 0) + 1
+            excess -= 1
+            moved.append({"id": tk.get("id"), "old_reviewer": old_rev, "new_reviewer": chosen})
+
+    if moved:
+        _atomic_write_json(tp, tickets)
+    return moved

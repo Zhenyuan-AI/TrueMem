@@ -3610,7 +3610,9 @@ def make_handler(backend: TrueMemBackend) -> type[BaseHTTPRequestHandler]:
                     length = int(self.headers.get("Content-Length", "0"))
                     raw = self.rfile.read(min(length, 2_200_000)).decode("utf-8", errors="replace") if length > 0 else "{}"
                     body = json.loads(raw or "{}")
-                    op_user = getattr(self, "_web_user", "boss") or "boss"
+                    op_user = getattr(self, "_web_user", "") or ""
+                    if not op_user:
+                        return self._send_json({"ok": False, "error": "unauthorized"}, HTTPStatus.UNAUTHORIZED)
                     if parsed.path == "/api/workspace/write":
                         res = backend.write_workspace_file(str(body.get("bot") or ""), str(body.get("path") or ""), str(body.get("content") or ""), append=bool(body.get("append", False)), actor=op_user)
                     elif parsed.path == "/api/workspace/mkdir":
@@ -3629,7 +3631,9 @@ def make_handler(backend: TrueMemBackend) -> type[BaseHTTPRequestHandler]:
                     length = int(self.headers.get("Content-Length", "0"))
                     raw = self.rfile.read(min(length, 4_500_000)).decode("utf-8", errors="replace") if length > 0 else "{}"
                     body = json.loads(raw or "{}")
-                    op_user = getattr(self, "_web_user", "boss") or "boss"
+                    op_user = getattr(self, "_web_user", "") or ""
+                    if not op_user:
+                        return self._send_json({"ok": False, "error": "unauthorized"}, HTTPStatus.UNAUTHORIZED)
                     if parsed.path == "/api/pr/validate":
                         res = backend.validate_pr_submission(body)
                         return self._send_json(res, HTTPStatus.OK)

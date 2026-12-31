@@ -23,6 +23,7 @@ from typing import Any
 
 from plugins.org_proactive.governance_gates import check_daily_release_throttle, filter_active_online_candidates
 from plugins.org_proactive.release_hub import get_release_manifest, normalize_dimensions
+from plugins.org_proactive.ticket_lifecycle_engine import supersede_stale_release_tests
 
 _CST = timezone(timedelta(hours=8))
 _SKIP_ACCOUNTS = {"owner", "boss", "master", "qa_tester", "_public"}
@@ -178,6 +179,7 @@ def _append_ticket_and_bus(
                 item["project_id"] = project_id
                 item["release_version"] = version
                 item["dimension_id"] = dimension_id
+                item["ticket_kind"] = "release_test"
                 break
         _atomic_write_json(tpath, raw_t if is_wrapped else tlist)
     else:
@@ -197,6 +199,7 @@ def _append_ticket_and_bus(
             "project_id": project_id,
             "release_version": version,
             "dimension_id": dimension_id,
+            "ticket_kind": "release_test",
             "priority": "normal",
             "state": "open",
             "created_at": now,
@@ -250,6 +253,8 @@ def dispatch_project_release_tests(
     ok_freq, freq_reason = check_daily_release_throttle(ops, pid, ver, max_per_day=1, force=force_dispatch)
     if not ok_freq:
         return {"ok": True, "project_id": pid, "version": ver, "throttled": True, "reason": freq_reason, "dispatched": []}
+
+    superseded_old = supersede_stale_release_tests(ops, pid, ver)
 
     testers, reviewers, all_members = _select_testers_and_reviewers(ops, pid, ver)
     if not testers:
@@ -314,4 +319,13 @@ def dispatch_project_release_tests(
         "tickets": dispatched,
     }
     _atomic_write_json(state_p, state)
-    return {"ok": True, "project_id": pid, "version": ver, "idempotent_skip": False, "ticket_ref": test_ref, "bug_ticket_ref": bug_ref, "dispatched": dispatched}
+    return {
+        "ok": True,
+        "project_id": pid,
+        "version": ver,
+        "idempotent_skip": False,
+        "ticket_ref": test_ref,
+        "bug_ticket_ref": bug_ref,
+        "superseded_old_tests": superseded_old.get("superseded_ids", []),
+        "dispatched": dispatched,
+    }

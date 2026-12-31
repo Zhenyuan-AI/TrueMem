@@ -162,6 +162,7 @@ class BootstrapGatewayApp:
                 state=_str_param(qs, "state"),
                 assignee=_str_param(qs, "assignee"),
                 priority=_str_param(qs, "priority"),
+                kind=_str_param(qs, "kind"),
                 q=_str_param(qs, "q"),
                 limit=_int_param(qs, "limit", 50, 1, 200),
                 cursor=_str_param(qs, "cursor"),

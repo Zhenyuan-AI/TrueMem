@@ -46,6 +46,8 @@ export const ADE_ROUTES = {
   auth_logout: { method: 'POST', path: '/api/auth/logout', section: 'settings' },
   cloud_sync_status: { method: 'GET', path: '/api/cloud_sync/status', section: 'settings' },
   releases_list: { method: 'GET', path: '/v1/releases', section: 'settings' },
+  org_governance: { method: 'GET', path: '/v1/org/governance', section: 'tasks' },
+  org_governance_veto: { method: 'POST', path: '/v1/org/governance/veto', section: 'tasks' },
 } as const
 
 export type AdeRouteId = keyof typeof ADE_ROUTES

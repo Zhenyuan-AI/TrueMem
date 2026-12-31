@@ -166,7 +166,7 @@ def get_cached_release_coverage(
 
 
 def maybe_run_throttled_stale_review_sweep(ops_dir: Path, *, min_interval_sec: float = 600.0) -> list[dict[str, Any]]:
-    """Run >24h stale review auto-reassignment at most once per `min_interval_sec`."""
+    """Run >24h stale review reassignment AND watermark load rebalancing at most once per `min_interval_sec`."""
     key = str(Path(ops_dir).resolve())
     now_m = time.monotonic()
     with _CACHE_LOCK:
@@ -174,8 +174,10 @@ def maybe_run_throttled_stale_review_sweep(ops_dir: Path, *, min_interval_sec: f
         if (now_m - last) < min_interval_sec:
             return []
         _SWEEP_LAST_TS[key] = now_m
-    from plugins.org_proactive.audit_closure_gates import auto_reassign_stale_reviews
-    return auto_reassign_stale_reviews(ops_dir, stale_hours=24.0)
+    from plugins.org_proactive.audit_closure_gates import auto_reassign_stale_reviews, rebalance_overloaded_reviews
+    moved = auto_reassign_stale_reviews(ops_dir, stale_hours=24.0)
+    moved.extend(rebalance_overloaded_reviews(ops_dir, max_per_reviewer=3))
+    return moved
 
 
 def format_server_timing(timing_ms: dict[str, float]) -> str:

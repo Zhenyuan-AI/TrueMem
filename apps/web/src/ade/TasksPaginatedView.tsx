@@ -3,12 +3,16 @@ import { apiGet, apiPost, normalizeCards, normalizePrs, type AdeCardItem, type A
 import { AdeDialog } from './AdeDialog'
 import { ConfirmActionDialog, type PendingConfirmAction } from './ConfirmActionDialog'
 import { routePath } from './routesManifest'
+import { TripartiteVetoBar } from './TripartiteVetoBar'
 
 export interface PaginatedTicketRow {
   id: string
   title: string
   state: string
   priority: string
+  ticket_kind?: string
+  parent_id?: string
+  depends_on?: string[]
   to: string
   created_by: string
   reviewer: string
@@ -39,9 +43,24 @@ const STATE_TABS = [
   { id: 'all', label: '全部' },
 ]
 
+const KIND_TABS = [
+  { id: 'all', label: '全部类型' },
+  { id: 'sprint', label: '冲刺交付' },
+  { id: 'standing', label: '常驻职责' },
+  { id: 'bug', label: '缺陷' },
+  { id: 'release_test', label: '版本实测' },
+]
+
+const KIND_BADGE: Record<string, string> = {
+  standing: '常驻',
+  bug: '缺陷',
+  release_test: '实测',
+}
+
 export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPagePayload | null }) {
   const [tab, setTab] = useState<'tickets' | 'pr' | 'cards'>('tickets')
   const [stateFilter, setStateFilter] = useState('active')
+  const [kindFilter, setKindFilter] = useState('all')
   const [q, setQ] = useState('')
   const [tickets, setTickets] = useState<PaginatedTicketRow[]>(initialPage?.items || [])
   const [totalMatched, setTotalMatched] = useState(initialPage?.total_matched || 0)
@@ -76,7 +95,7 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
     }
   }, [initialPage, hydrated])
 
-  async function fetchTickets(reset = true, nextCur = '', stVal = stateFilter, qVal = q) {
+  async function fetchTickets(reset = true, nextCur = '', stVal = stateFilter, qVal = q, kindVal = kindFilter) {
     const seq = ++reqSeqRef.current
     setLoading(true)
     setErrMsg('')
@@ -87,7 +106,13 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
     }
     try {
       const d = await apiGet<TicketsPagePayload>(
-        routePath('tickets_page', { state: stVal, q: qVal.trim(), limit: '50', cursor: reset ? '' : nextCur }),
+        routePath('tickets_page', {
+          state: stVal,
+          kind: kindVal === 'all' ? '' : kindVal,
+          q: qVal.trim(),
+          limit: '50',
+          cursor: reset ? '' : nextCur,
+        }),
         3_000,
       )
       if (seq !== reqSeqRef.current) return
@@ -108,12 +133,12 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
 
   useEffect(() => {
     if (tab === 'tickets') {
-      if (skipFirstActiveFetchRef.current && stateFilter === 'active' && !q.trim()) {
+      if (skipFirstActiveFetchRef.current && stateFilter === 'active' && kindFilter === 'all' && !q.trim()) {
         skipFirstActiveFetchRef.current = false
         return
       }
       skipFirstActiveFetchRef.current = false
-      void fetchTickets(true, '', stateFilter, q)
+      void fetchTickets(true, '', stateFilter, q, kindFilter)
     } else if (tab === 'pr') {
       setLoading(true)
       apiGet(routePath('pr_list'))
@@ -127,7 +152,7 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
         .catch((e) => setErrMsg(`加载待确认事项失败：${e instanceof Error ? e.message : e}`))
         .finally(() => setLoading(false))
     }
-  }, [tab, stateFilter])
+  }, [tab, stateFilter, kindFilter])
 
   async function handleTicketAction(id: string, action: string) {
     try {
@@ -169,6 +194,8 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
 
         {tab === 'tickets' && (
           <div className="ade-stack">
+            <TripartiteVetoBar />
+
             <div className="ade-pill-strip">
               {STATE_TABS.map((s) => (
                 <button
@@ -177,6 +204,18 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
                   onClick={() => setStateFilter(s.id)}
                 >
                   {s.label}{s.id !== 'all' && s.id !== 'active' && stateCounts[s.id] ? ` (${stateCounts[s.id]})` : ''}
+                </button>
+              ))}
+            </div>
+
+            <div className="ade-pill-strip" data-testid="ade-kind-strip">
+              {KIND_TABS.map((k) => (
+                <button
+                  key={k.id}
+                  className={`ade-pill ${kindFilter === k.id ? 'active' : ''}`}
+                  onClick={() => setKindFilter(k.id)}
+                >
+                  {k.label}
                 </button>
               ))}
             </div>
@@ -191,8 +230,8 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
                 onKeyDown={(e) => e.key === 'Enter' && fetchTickets(true, '')}
               />
               <button className="ade-btn" onClick={() => fetchTickets(true, '')}>搜索</button>
-              {(q || stateFilter !== 'active') && (
-                <button className="ade-btn" onClick={() => { setQ(''); setStateFilter('active'); void fetchTickets(true, '', 'active', '') }}>
+              {(q || stateFilter !== 'active' || kindFilter !== 'all') && (
+                <button className="ade-btn" onClick={() => { setQ(''); setStateFilter('active'); setKindFilter('all'); void fetchTickets(true, '', 'active', '', 'all') }}>
                   重置
                 </button>
               )}
@@ -208,9 +247,11 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
             ) : tickets.map((t) => (
               <button key={t.id} className="ade-row-card" onClick={() => setSelected(t)}>
                 <div className="ade-stage-row">
-                  <span style={{ fontFamily: 'monospace', fontSize: 11.5, color: '#71717a' }}>{t.id}</span>
+                  <span style={{ fontFamily: 'monospace', fontSize: 11.5, color: 'var(--ade-muted)' }}>{t.id}</span>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    {t.needs_boss && <span className="ade-badge" style={{ borderColor: '#dc2626', color: '#b91c1c' }}>待拍板</span>}
+                    {t.ticket_kind && KIND_BADGE[t.ticket_kind] && <span className="ade-badge">{KIND_BADGE[t.ticket_kind]}</span>}
+                    {t.parent_id && <span className="ade-badge">子单</span>}
+                    {t.needs_boss && <span className="ade-badge" style={{ borderColor: 'var(--ade-danger)', color: 'var(--ade-danger)' }}>待拍板</span>}
                     <span className="ade-badge">{t.state}</span>
                   </div>
                 </div>

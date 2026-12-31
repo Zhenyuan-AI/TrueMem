@@ -1502,6 +1502,9 @@ def update_ticket(
                 )
                 if tref_is_pr or (to_is_local_coord and not is_designated_peer_rev):
                     raise PermissionError("系统研发缺陷单与 #PR-MERGE 代码合入单仅可由协调席（coordinator）或主人核验关闭")
+                if is_designated_peer_rev and st_val == "done":
+                    if not (str(target.get("result") or "").strip() or str(target.get("evidence") or "").strip() or str(target.get("doc_session_id") or "").strip()):
+                        raise ValueError("独立审核官验收关单必须附带非空复核结论或证据（[R-036]）")
                 upd_prof = get_agent_profile(upd_low)
                 is_reviewer = str(upd_prof.get("tier") or "").strip().lower() == "reviewer"
                 if upd_low == to_low:
@@ -2610,6 +2613,8 @@ def get_my_work(agent: str, *, skip_checkin: bool = False) -> dict:
     poll_mins = parse_polling_interval_minutes(prof.get("schedule_mode"))
     rules_sync_obj = __import__("plugins.org_proactive.rules_sync", fromlist=["check_agent_rules_sync"]).check_agent_rules_sync(OPS, agent)
     timing_ms = {"tickets": tickets_ms, "ws": ws_ms, "bus": bus_ms, "eco": eco_ms, "total": round((time.perf_counter() - t0) * 1000.0, 1)}
+    from plugins.org_proactive.tripartite_governance import evaluate_and_get_org_mode
+    org_mode_obj = evaluate_and_get_org_mode(OPS, tickets=_active_raw)
     return {
         "agent": ag,
         "server_version": SERVER_VERSION,
@@ -2618,6 +2623,7 @@ def get_my_work(agent: str, *, skip_checkin: bool = False) -> dict:
         "checkin": hb,
         "checkin_updated": not skip_checkin,
         "timing_ms": timing_ms,
+        "org_mode": org_mode_obj,
         "active_owner_releases": list_active_owner_releases(OPS),
         "onboarding_done": charter["onboarding_done"],
         "first_day_checklist": charter["first_day_checklist"],
@@ -2647,6 +2653,7 @@ def get_my_work(agent: str, *, skip_checkin: bool = False) -> dict:
         "rsi_radar": rsi_radar,
         "execution_policy": {
             "standing_approval_scope": "L1_read_and_archive",
+            "designated_reviewer_l1_close": True,
             "stale_public_claim_release_minutes": _PUBLIC_CLAIM_STALE_MINUTES,
             "format_standard": "事项/现状/目标/验收",
             "review_delivery": "claim_in_progress -> archive_to_own_workspace -> update_review",

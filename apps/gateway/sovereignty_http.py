@@ -22,6 +22,7 @@ from plugins.memory_chain.data_sovereignty import (
     execute_owner_true_delete,
     issue_true_delete_challenge,
 )
+from plugins.memory_chain.team_session_sync import sync_agent_sessions_incremental
 
 
 def _hget(scope: dict[str, Any], name: bytes) -> str:
@@ -86,6 +87,21 @@ class SovereigntyGatewayApp:
         if method == "GET" and path == "/v1/sovereignty/export-manifest":
             mf = build_sovereign_export_manifest(self.db_path, self.ops_dir, self.workspaces_dir)
             await _send_json(send, 200, {"ok": True, "manifest": mf})
+            return
+
+        if method == "POST" and path == "/v1/sovereignty/team-sync":
+            raw = await _read_body(receive)
+            try:
+                req = json.loads(raw.decode("utf-8") or "{}")
+                res = sync_agent_sessions_incremental(
+                    self.db_path,
+                    self.ops_dir,
+                    agent=str(req.get("agent") or "owner"),
+                    sessions=req.get("sessions") if isinstance(req.get("sessions"), list) else [],
+                )
+                await _send_json(send, 200, res)
+            except Exception as exc:
+                await _send_json(send, 400, {"ok": False, "error": str(exc)})
             return
 
         if method == "POST" and path == "/v1/sovereignty/true-delete":

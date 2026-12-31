@@ -817,6 +817,12 @@ def write_workspace_file(
         fp.write_text(cleaned, encoding="utf-8")
         action = "updated" if existed else "created"
     st = fp.stat()
+    _daily_bridged = False
+    try:
+        from plugins.org_proactive.bus_noise_guard import bridge_daily_workspace_note
+        _daily_bridged = bridge_daily_workspace_note(ops_dir, owner=owner, rel_path=norm, content=cleaned) is not None
+    except Exception:
+        _daily_bridged = False
     return {
         "ok": True,
         "bot": owner,
@@ -825,6 +831,7 @@ def write_workspace_file(
         "size": int(st.st_size),
         "updated_at": dt.datetime.fromtimestamp(st.st_mtime, tz=_CST_TZ).strftime("%Y-%m-%d %H:%M:%S +08:00"),
         "masked_secrets": masked,
+        "daily_report_bridged": _daily_bridged,
         "note": "已保存到专属子仓文件区（不强行解析；待老板一键汇入时再进入历史年轮）",
     }
 
