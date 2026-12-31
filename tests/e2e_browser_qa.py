@@ -482,6 +482,13 @@ def run_e2e_suite() -> None:
                         assert page.locator(".ade-row-card").count() == 16, "Switching to review filter at 390px must show 16 rows"
                         page.locator(".ade-pill", has_text="活跃").click()
                         page.wait_for_selector(".ade-row-card", state="visible", timeout=5000)
+                        # Real-click confirmation guard regression: approve -> dialog explicitly states done consequence -> cancel executes zero mutation
+                        page.locator(".ade-row-card").first.click()
+                        page.locator('button:has-text("批准完结")').click()
+                        dlg_txt = page.locator('[role="dialog"]').last.inner_text()
+                        assert "置为已完成（done）" in dlg_txt, f"Confirm dialog must state done consequence: {dlg_txt}"
+                        page.locator('[role="dialog"]').last.locator('button:has-text("取消")').click()
+                        page.keyboard.press("Escape")
                         ov_filter = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
                         assert ov_filter <= 2, f"/ade 390px Task Hall filter switch overflow={ov_filter}px"
                 if art_dir:

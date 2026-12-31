@@ -347,8 +347,8 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
                 onClick={() =>
                   setPendingConfirm({
                     title: '确认批准完结工单',
-                    message: `确定将工单 ${selected.id}（${selected.title}）批准完结吗？`,
-                    confirmLabel: '确认批准完结',
+                    message: `确定将工单 ${selected.id}（${selected.title}）置为已完成（done）状态吗？确认后工单将进入已完结终态。`,
+                    confirmLabel: '确认置为 done',
                     run: () => handleTicketAction(selected.id, 'approve'),
                   })
                 }
