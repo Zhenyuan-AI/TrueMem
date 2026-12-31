@@ -47,8 +47,9 @@ from typing import Any, Callable
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
+for _p in (str(REPO_ROOT), str(SCRIPTS_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import archive_store as astore  # noqa: E402
 import dream_extract as dext  # noqa: E402
@@ -1956,17 +1957,15 @@ class DreamReActAgent:
                 ep_saved["snapshot_id"] = snap_meta["snapshot_id"]
                 save_dream_episode(self.ops_memory_dir, ep_saved)
 
+            from plugins.org_proactive.dream_fallback import emit_dream_commit_bus_receipt
+            _bus_ev = emit_dream_commit_bus_receipt(self.ops_memory_dir, episode_id=ep_id or snap_meta["snapshot_id"], model=getattr(self.llm, "model", ""), summary=(cleaned_episode["title"] if cleaned_episode else f"+{len(added_ids)} rules"), rules_count=len(new_parsed))
             self._committed = True
             self._commit_result = {
-                "ok": True,
-                "status": "DREAM_COMMITTED",
-                "rules_written": len(new_parsed),
-                "snapshot_id": snap_meta["snapshot_id"],
-                "episode_id": ep_id,
+                "ok": True, "status": "DREAM_COMMITTED", "rules_written": len(new_parsed),
+                "snapshot_id": snap_meta["snapshot_id"], "episode_id": ep_id, "bus_event_id": _bus_ev,
                 "episode_title": cleaned_episode["title"] if cleaned_episode else "",
                 "filmstrip_frames": len(cleaned_episode["filmstrip"]) if cleaned_episode else 0,
-                "diff": diff_obj,
-                "validation": val_res["checks"],
+                "diff": diff_obj, "validation": val_res["checks"],
             }
             return self._commit_result
 
