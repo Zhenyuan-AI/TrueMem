@@ -12,7 +12,30 @@
     ['blocked', '阻塞'], ['done', '近期已完成']
   ];
   var state = { data: null, at: 0, index: {}, agent: '', query: '', panel: null, search: null, pending: null };
-  var observer = null, timer = null;
+  var observer = null, timer = null, dismissBound = false;
+  function onOutsideClick(ev) {
+    if (!state.panel || !state.panel.isConnected) return;
+    var t = ev.target;
+    if (state.panel.contains(t)) return;
+    var strip = document.querySelector(STRIP);
+    if (strip && strip.contains(t) && t.closest && t.closest('.task-att-pill')) return;
+    closePanel();
+  }
+  function onEscapeKey(ev) {
+    if (ev.key === 'Escape' && state.panel && state.panel.isConnected) closePanel();
+  }
+  function bindDismiss() {
+    if (dismissBound) return;
+    dismissBound = true;
+    document.addEventListener('click', onOutsideClick, true);
+    document.addEventListener('keydown', onEscapeKey);
+  }
+  function unbindDismiss() {
+    if (!dismissBound) return;
+    dismissBound = false;
+    document.removeEventListener('click', onOutsideClick, true);
+    document.removeEventListener('keydown', onEscapeKey);
+  }
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -130,9 +153,10 @@
     close.addEventListener('click', closePanel);
     head.appendChild(title); head.appendChild(close); p.appendChild(head);
     var body = el('div', 'tm-person-body'); body.id = 'tmTaskPersonBody'; p.appendChild(body);
-    strip.insertAdjacentElement('afterend', p); state.panel = p; return p;
+    strip.insertAdjacentElement('afterend', p); state.panel = p; bindDismiss(); return p;
   }
   function closePanel() {
+    unbindDismiss();
     if (state.panel && state.panel.parentNode) state.panel.parentNode.removeChild(state.panel);
     state.panel = null; state.agent = '';
     var sel = document.getElementById('taskAssigneeFilter');

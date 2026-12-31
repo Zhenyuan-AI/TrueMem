@@ -27,7 +27,7 @@ class AlumniGatewayApp:
 
     def _authorized(self, headers: dict[str, str]) -> bool:
         if not self.internal_token:
-            return True
+            return False
         auth_h = headers.get("authorization", "").strip()
         cand = auth_h[7:].strip() if auth_h.lower().startswith("bearer ") else ""
         return bool(cand) and hmac.compare_digest(cand, self.internal_token)
@@ -74,6 +74,10 @@ class AlumniGatewayApp:
             return
         if method != "GET":
             await self._send_json(send, 405, {"ok": False, "error": "method not allowed"})
+            return
+        role = headers.get("x-truemem-role", "").strip().lower()
+        if role != "owner":
+            await self._send_json(send, 403, {"ok": False, "error": "owner-only alumni archive access"})
             return
 
         store = self._load_store()

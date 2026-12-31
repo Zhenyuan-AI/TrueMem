@@ -36,7 +36,7 @@ LEGACY_LINE_RATCHET: dict[str, int] = {
     "scripts/provenance_auth.py": 809,
     "scripts/release_rollout.py": 743,
     "scripts/sync_to_obsidian_vault.py": 1196,
-    "scripts/truemem_ui.py": 11169,
+    "scripts/truemem_ui.py": 3850,
     "scripts/universal_connectors.py": 1418,
     "scripts/workspace_fs.py": 1346,
 }

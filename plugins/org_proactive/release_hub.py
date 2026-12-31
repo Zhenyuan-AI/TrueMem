@@ -128,18 +128,21 @@ def _sync_bundle_to_public_mirror(ops_dir: Path, project_id: str, tar_path: Path
         shutil.rmtree(dst, ignore_errors=True)
     dst.mkdir(parents=True, exist_ok=True)
     text_exts = {".py", ".md", ".txt", ".json", ".yml", ".yaml", ".toml", ".sh", ".html", ".css", ".js", ".mjs", ".ts", ".tsx", ".example"}
+    allow_named = {"Dockerfile", "LICENSE", "VERSION", ".env.example", ".gitignore", ".editorconfig", ".assetsignore"}
     mirrored_list: list[str] = []
+    skipped_binary_or_large: list[str] = []
     try:
         with tarfile.open(tar_path, "r:gz") as tf:
             for m in tf.getmembers():
-                if not m.isfile() or m.size > 512_000:
+                if not m.isfile():
                     continue
                 rel = PurePosixPath(m.name)
                 if ".." in rel.parts or rel.is_absolute():
                     continue
                 if rel.name.startswith(".env") and rel.name != ".env.example":
                     continue
-                if rel.suffix.lower() not in text_exts and rel.name not in ("Dockerfile", "LICENSE", "VERSION", ".env.example"):
+                if m.size > 1_048_576 or (rel.suffix.lower() not in text_exts and rel.name not in allow_named):
+                    skipped_binary_or_large.append(rel.as_posix())
                     continue
                 out_f = dst / Path(*rel.parts)
                 out_f.parent.mkdir(parents=True, exist_ok=True)
@@ -147,16 +150,9 @@ def _sync_bundle_to_public_mirror(ops_dir: Path, project_id: str, tar_path: Path
                 if fobj is not None:
                     out_f.write_bytes(fobj.read())
                     mirrored_list.append(rel.as_posix())
+        mirrored_list.append("_LATEST_RELEASE.json")
         mirrored_list.sort()
-        _atomic_write_json(dst / "_MANIFEST.json", {
-            "project_id": project_id,
-            "version": record.get("version"),
-            "sha256": record.get("sha256"),
-            "repo": record.get("repo"),
-            "mirrored_files": len(mirrored_list),
-            "files": mirrored_list,
-            "mirrored_at": _now_cst(),
-        })
+        skipped_binary_or_large.sort()
         latest_payload = {
             "project_id": project_id,
             "display_name": record.get("display_name") or project_id,
@@ -164,6 +160,8 @@ def _sync_bundle_to_public_mirror(ops_dir: Path, project_id: str, tar_path: Path
             "public_git_url": record.get("public_git_url") or "",
             "version": record.get("version") or "",
             "sha256": record.get("sha256") or "",
+            "build_revision": int(record.get("build_revision") or 1),
+            "supersedes_sha256": str(record.get("supersedes_sha256") or ""),
             "bundle_filename": record.get("bundle_filename") or "",
             "published_at": record.get("published_at") or _now_cst(),
             "entry_health_cmd": record.get("entry_health_cmd") or "",
@@ -171,6 +169,23 @@ def _sync_bundle_to_public_mirror(ops_dir: Path, project_id: str, tar_path: Path
             "test_dimensions": record.get("test_dimensions") or [],
         }
         _atomic_write_json(dst / "_LATEST_RELEASE.json", latest_payload)
+        _atomic_write_json(dst / "_MANIFEST.json", {
+            "project": project_id,
+            "project_id": project_id,
+            "mirror_role": "canonical_release_mirror",
+            "version": record.get("version"),
+            "commit": f"v{record.get('version')}",
+            "sha256": record.get("sha256"),
+            "repo": record.get("repo"),
+            "file_count": len(mirrored_list),
+            "mirrored_files": len(mirrored_list),
+            "excluded_policy": "Files >1MB, non-text binaries, and live .env secrets are excluded from text mirror.",
+            "excluded_count": len(skipped_binary_or_large),
+            "excluded_files": skipped_binary_or_large[:100],
+            "files": mirrored_list,
+            "synced_at": _now_cst(),
+            "mirrored_at": _now_cst(),
+        })
         for alt in (ws_root / "_public" / "代码仓").iterdir():
             if alt.is_dir() and alt.name != project_id and (alt / "release_manifest.json").is_file():
                 try:
@@ -179,6 +194,11 @@ def _sync_bundle_to_public_mirror(ops_dir: Path, project_id: str, tar_path: Path
                         _atomic_write_json(alt / "_LATEST_RELEASE.json", latest_payload)
                 except Exception:
                     pass
+        try:
+            from scripts import pr_pipeline  # noqa: E402
+            pr_pipeline.refresh_public_code_readme(ws_root)
+        except Exception:
+            pass
     except Exception:
         return len(mirrored_list)
     return len(mirrored_list)
@@ -204,10 +224,9 @@ def register_release_bundle(
     dist_dir.mkdir(parents=True, exist_ok=True)
     tar_path = dist_dir / f"{ver}.tar.gz"
     meta_path = dist_dir / f"{ver}.json"
-    if not overwrite_existing and tar_path.is_file() and meta_path.is_file():
-        existing = _load_json(meta_path, {})
-        if isinstance(existing, dict) and existing.get("sha256"):
-            return existing
+    prev_meta = _load_json(meta_path, {}) if meta_path.is_file() else {}
+    if not overwrite_existing and tar_path.is_file() and isinstance(prev_meta, dict) and prev_meta.get("sha256"):
+        return prev_meta
 
     if bundle_bytes is not None:
         if len(bundle_bytes) == 0:
@@ -237,6 +256,10 @@ def register_release_bundle(
     pub_git_url = str(manifest.get("public_git_url") or "").strip()
     if pub_repo and not pub_git_url and repo_val:
         pub_git_url = f"https://github.com/{repo_val}.git"
+    prev_sha = str(prev_meta.get("sha256") or "").strip() if isinstance(prev_meta, dict) else ""
+    prev_rev = int(prev_meta.get("build_revision") or 1) if isinstance(prev_meta, dict) and prev_sha else 0
+    supersedes_sha = prev_sha if (prev_sha and prev_sha != actual_sha) else ""
+    build_rev = (prev_rev + 1) if supersedes_sha else (prev_rev or 1)
     record: dict[str, Any] = {
         "schema": "truemem.release_manifest.v1",
         "project_id": pid,
@@ -248,6 +271,8 @@ def register_release_bundle(
         "test_command": str(manifest.get("test_command") or "python3 -m unittest discover -s tests").strip()[:240],
         "bundle_filename": f"{pid}-v{ver}.tar.gz",
         "sha256": actual_sha,
+        "build_revision": build_rev,
+        "supersedes_sha256": supersedes_sha,
         "size_bytes": size_bytes,
         "file_count": int(manifest.get("file_count") or 0),
         "entry_health_cmd": str(manifest.get("entry_health_cmd") or "").strip()[:240],

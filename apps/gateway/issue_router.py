@@ -14,6 +14,49 @@ route directly to `boss` + `needs_boss` (zero self-looping back to coordinator).
 
 from __future__ import annotations
 
+import re
+from typing import Any
+
+_ISSUE_PREFIX_RE = re.compile(r"^(?:【员工上报\s*[·・]\s*[^】]{1,40}】\s*)+")
+_ACTIVE_ISSUE_STATES = {"open", "in_progress", "needs_boss", "blocked"}
+
+
+def format_issue_title(reporter_handle: str, title: str) -> str:
+    """Format reported-issue title cleanly without doubling `【员工上报 · ...】` prefixes."""
+    ag = str(reporter_handle or "api").strip()[:32] or "api"
+    clean = _ISSUE_PREFIX_RE.sub("", str(title or "").strip()).strip()
+    return f"【员工上报 · {ag}】{clean}"[:120]
+
+
+def find_duplicate_issue_ticket(
+    tickets: list[dict[str, Any]],
+    *,
+    reporter_handle: str,
+    related_ticket_id: str,
+    title: str,
+) -> dict[str, Any] | None:
+    """Find an existing active reported-issue ticket matching the same `related_ticket_id`
+    or normalized `(reporter, title)` so repeated escalations merge idempotently."""
+    rep_low = str(reporter_handle or "").strip().lower()
+    rel_u = str(related_ticket_id or "").strip().upper()
+    norm_t = _ISSUE_PREFIX_RE.sub("", str(title or "").strip()).strip().lower()
+    for it in reversed(tickets or []):
+        if not isinstance(it, dict):
+            continue
+        if str(it.get("state") or "").strip().lower() not in _ACTIVE_ISSUE_STATES:
+            continue
+        it_title = str(it.get("title") or "").strip()
+        if not it_title.startswith("【员工上报"):
+            continue
+        it_ref = str(it.get("ticket_ref") or "").strip().upper()
+        if rel_u and it_ref == rel_u:
+            return it
+        it_rep = str(it.get("created_by") or "").strip().lower()
+        it_norm = _ISSUE_PREFIX_RE.sub("", it_title).strip().lower()
+        if rep_low and it_rep == rep_low and norm_t and it_norm == norm_t:
+            return it
+    return None
+
 _L2_OWNER_KEYWORDS = (
     "付费", "充值", "绑卡", "扣费", "付款", "账单", "购买", "续费", "开卡",
     "删库", "永久删除", "不可逆删除", "清库", "销毁数据",

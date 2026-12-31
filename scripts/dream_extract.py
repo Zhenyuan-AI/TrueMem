@@ -440,25 +440,30 @@ def extract_evidence_pack(
     seen_dec_sids: Counter[str] = Counter()
     bucket_corr_cap: Counter[str] = Counter()
     bucket_dec_cap: Counter[str] = Counter()
+    today_str = today.strftime("%Y-%m-%d")
     msg_rows = store.conn.execute(
         """
         WITH ranked AS (
-            SELECT m.session_id, m.turn_no, m.content, s.date_str, s.source_bucket, s.title,
-                   ROW_NUMBER() OVER (PARTITION BY m.session_id ORDER BY m.turn_no DESC) AS rn
+            SELECT m.session_id, m.turn_no, substr(m.content, 1, 1200) AS content,
+                   s.date_str, s.source_bucket, s.title,
+                   CASE WHEN m.role = 'user' THEN 0 ELSE 1 END AS role_prio,
+                   ROW_NUMBER() OVER (PARTITION BY m.session_id ORDER BY CASE WHEN m.role = 'user' THEN 0 ELSE 1 END, m.turn_no DESC) AS rn
             FROM messages m
             JOIN sessions s ON s.session_id = m.session_id
             WHERE s.is_external_upload = 0
-              AND m.role = 'user'
+              AND s.source_bucket != 'trash'
+              AND m.role IN ('user', 'document')
               AND s.date_str >= ?
-              AND length(m.content) BETWEEN 14 AND 1200
+              AND s.date_str <= ?
+              AND length(m.content) >= 14
         )
         SELECT session_id, turn_no, content, date_str, source_bucket, title
         FROM ranked
         WHERE rn <= 10
-        ORDER BY date_str DESC, turn_no DESC
+        ORDER BY role_prio ASC, date_str DESC, turn_no DESC
         LIMIT 8000
         """,
-        (cutoff_date,),
+        (cutoff_date, today_str),
     ).fetchall()
 
     def _collect_signals(skip_set: set[str], per_bucket_limit: int) -> None:

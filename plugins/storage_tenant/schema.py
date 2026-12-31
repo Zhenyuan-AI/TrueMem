@@ -2,16 +2,81 @@
 # -*- coding: utf-8 -*-
 """
 O1 血液存储与多租户部 — truemem_ops.db SQLite WAL 核心表结构初始化（阶段 1 底座）。
-严格遵循 v7.0 蓝图：
-1) 所有 ops 表强制 tenant_id NOT NULL；
-2) usage_ledger 为 append-only（SQLite 触发器硬件级禁止 UPDATE/DELETE 篡改历史账本）；
-3) 内置 client_request_id 幂等表与 leases 租约表（含 fencing_token）。
+严格遵循 v7.0 蓝图与分库红线：
+1) 本模块归属 `ops_repository_v1`（`truemem_ops.db`，复合主键 `(tenant_id, id)` 允许跨租户独立编号）；
+   与 JSON 双写热读镜像库 `dual_write_v1`（`TRUEMEM_SQLITE_PATH`，全局单主 `ticket_id PRIMARY KEY`）严格分库；
+   任一模块启动时执行 `assert_o1_schema_flavor()` 校验，若同库异构则 fail-closed 抛出 `SchemaMismatchError`，杜绝静默跳过；
+2) 所有 ops 表强制 tenant_id NOT NULL；
+3) usage_ledger 为 append-only（SQLite 触发器硬件级禁止 UPDATE/DELETE 篡改历史账本）；
+4) 内置 client_request_id 幂等表与 leases 租约表（含 fencing_token）。
 """
 
 from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+
+SCHEMA_FLAVOR_OPS = "ops_repository_v1"
+SCHEMA_FLAVOR_DUAL_WRITE = "dual_write_v1"
+
+_EXPECTED_TABLE_COLS: dict[str, dict[str, set[str]]] = {
+    SCHEMA_FLAVOR_OPS: {
+        "tickets": {"tenant_id", "id", "assignee", "state", "payload_json"},
+        "bus_events": {"tenant_id", "seq", "event_id", "sender", "payload_json"},
+        "usage_ledger": {"id", "tenant_id", "agent", "day_str", "tool_name"},
+    },
+    SCHEMA_FLAVOR_DUAL_WRITE: {
+        "tickets": {"ticket_id", "tenant_id", "state", "payload_hash", "created_at", "updated_at"},
+        "bus_events": {"seq", "event_id", "tenant_id", "from_member", "payload_hash"},
+        "usage_ledger": {"entry_id", "tenant_id", "meter", "delta", "balance_after", "idem_key"},
+    },
+}
+
+
+class SchemaMismatchError(RuntimeError):
+    """Raised fail-closed when an O1 SQLite file contains an incompatible schema flavor."""
+
+
+def assert_o1_schema_flavor(con: sqlite3.Connection, expected_flavor: str) -> None:
+    """Fail-closed startup schema fingerprint check preventing silent CREATE IF NOT EXISTS drift."""
+    if expected_flavor not in _EXPECTED_TABLE_COLS:
+        raise ValueError(f"Unknown O1 schema flavor: {expected_flavor!r}")
+    meta_exists = con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='_o1_schema_meta'"
+    ).fetchone()
+    if meta_exists:
+        row = con.execute("SELECT value FROM _o1_schema_meta WHERE key='schema_flavor'").fetchone()
+        if row and str(row[0]) != expected_flavor:
+            raise SchemaMismatchError(
+                f"SQLite schema flavor mismatch: db has {row[0]!r}, caller expects {expected_flavor!r} "
+                "(OpsRepository truemem_ops.db and DualWriteAdapter TRUEMEM_SQLITE_PATH must use separate DB files)"
+            )
+    for tbl, req_cols in _EXPECTED_TABLE_COLS[expected_flavor].items():
+        exists = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (tbl,),
+        ).fetchone()
+        if not exists:
+            continue
+        actual_cols = {str(r[1]) for r in con.execute(f"PRAGMA table_info({tbl})").fetchall()}
+        missing = sorted(req_cols - actual_cols)
+        if missing:
+            raise SchemaMismatchError(
+                f"Incompatible existing table {tbl!r} for flavor {expected_flavor!r}: "
+                f"missing required columns {missing} (actual={sorted(actual_cols)})"
+            )
+
+
+def record_o1_schema_flavor(con: sqlite3.Connection, flavor: str) -> None:
+    """Persist verified O1 schema flavor fingerprint inside _o1_schema_meta."""
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS _o1_schema_meta ("
+        "key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+    )
+    con.execute(
+        "INSERT OR REPLACE INTO _o1_schema_meta(key, value) VALUES('schema_flavor', ?)",
+        (flavor,),
+    )
 
 SCHEMA_SQL = """
 PRAGMA journal_mode=WAL;
@@ -128,9 +193,15 @@ END;
 
 
 def init_ops_db(db_path: Path) -> sqlite3.Connection:
-    """初始化或打开 truemem_ops.db 并启用 WAL 模式与全部核心表/触发器。"""
+    """初始化或打开 truemem_ops.db 并启用 WAL 模式、fail-closed schema 指纹校验与全部核心表/触发器。"""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(db_path))
-    con.executescript(SCHEMA_SQL)
-    con.commit()
+    try:
+        assert_o1_schema_flavor(con, SCHEMA_FLAVOR_OPS)
+        con.executescript(SCHEMA_SQL)
+        record_o1_schema_flavor(con, SCHEMA_FLAVOR_OPS)
+        con.commit()
+    except Exception:
+        con.close()
+        raise
     return con

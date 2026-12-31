@@ -192,13 +192,19 @@ def run_e2e_suite() -> None:
         srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
         srv_thread.start()
 
-        # Issue a real QA sandbox SSO link through MCP server helper
+        # Issue a real QA sandbox SSO link through MCP server helper (local E2E explicitly opts into loopback URL)
         orig_ops = mhttp.OPS
+        orig_allow_local = os.environ.get("TRUEMEM_ALLOW_LOCALHOST_URL")
         mhttp.OPS = ops
+        os.environ["TRUEMEM_ALLOW_LOCALHOST_URL"] = "1"
         try:
             qa_ticket_info = mhttp.issue_qa_sandbox_ticket("muse-1", ttl_minutes=60, public_base_url=base_url)
         finally:
             mhttp.OPS = orig_ops
+            if orig_allow_local is None:
+                os.environ.pop("TRUEMEM_ALLOW_LOCALHOST_URL", None)
+            else:
+                os.environ["TRUEMEM_ALLOW_LOCALHOST_URL"] = orig_allow_local
         assert qa_ticket_info["ok"] and "/qa-sso?ticket=" in qa_ticket_info["sso_url"]
 
         console_errors: list[str] = []
@@ -206,8 +212,15 @@ def run_e2e_suite() -> None:
         http_5xx: list[str] = []
         native_dialogs: list[str] = []
 
-        def _attach_watchers(page) -> None:
-            page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+        def _attach_watchers(page, *, allow_403: bool = False) -> None:
+            def _on_console(m) -> None:
+                if m.type != "error":
+                    return
+                if allow_403 and "403 (Forbidden)" in m.text:
+                    return
+                console_errors.append(m.text)
+
+            page.on("console", _on_console)
             page.on("pageerror", lambda e: page_errors.append(str(e)))
             page.on("response", lambda r: http_5xx.append(f"{r.status} {r.url}") if r.status >= 500 else None)
             page.on("dialog", lambda d: (native_dialogs.append(f"{d.type}:{d.message}"), d.dismiss()))
@@ -230,17 +243,21 @@ def run_e2e_suite() -> None:
                 page = ctx.new_page()
                 _attach_watchers(page)
 
-                # Login as owner via real /login page
+                # Login as owner via real /login page -> v7.0.0 '/' directly serves the new Mothership SPA!
                 page.goto(f"{base_url}/login", wait_until="networkidle")
                 page.fill("#lgUser", "boss")
                 page.fill("#lgPass", "BossE2E!2026")
                 page.click("#lgSubmitBtn")
                 page.wait_for_url(f"{base_url}/", timeout=10000)
+                page.wait_for_selector(".ade-shell", state="visible", timeout=10000)
+                print("[PASS] Gate 0a: Owner login -> V7 Mothership SPA served directly at '/'")
+                # Also verify 1-cycle /legacy emergency fallback UI cleanly
+                page.goto(f"{base_url}/legacy", wait_until="networkidle")
                 page.wait_for_selector("#view-rings", state="visible", timeout=10000)
                 page.wait_for_timeout(150)
                 rail_ver = page.inner_text("#railVersionBadge")
-                assert rail_ver.startswith("v6."), f"Expected live version badge in sidebar rail, got: {rail_ver!r}"
-                print(f"[PASS] Gate 0: Owner login succeeded cleanly (sidebar version badge: {rail_ver})")
+                assert rail_ver.startswith(("v6.", "v7.")), f"Expected live version badge in sidebar rail, got: {rail_ver!r}"
+                print(f"[PASS] Gate 0b: Legacy /legacy fallback verified cleanly (sidebar version badge: {rail_ver})")
 
                 # Gate 1: Visit all main tabs cleanly
                 for rail_view in ("tasks", "bots", "connectors", "dream", "ingest", "rings"):
@@ -389,18 +406,76 @@ def run_e2e_suite() -> None:
                     assert ov <= 4, f"Mobile horizontal overflow on view={mv}: {ov}px"
                 print("[PASS] Gate 5: Mobile 390px zero horizontal overflow across core views")
 
-                # Gate 8: /ade v7 Mother Vault (same-cookie reuse, 1-RTT /v1/bootstrap, default Time-Rings home, mobile 390px 5-tab zero overflow)
+                # Gate 8: /ade v7 Mother Vault (same-cookie reuse, 1-RTT /v1/bootstrap, inline SVG icons, version parity, Theme Tokens switch, mobile 390px 5-tab zero overflow & >=44px touch targets)
                 page.goto(f"{base_url}/ade", wait_until="networkidle")
                 page.wait_for_selector(".ade-mob-nav", state="visible", timeout=10000)
                 page.wait_for_selector(".ade-ring-svg", state="visible", timeout=10000)
                 page.wait_for_timeout(200)
+                assert page.locator(".ade-mob-nav .ade-mob-ico svg").count() == 5, "Mobile 5-tab bar must render 5 inline SVGs"
+                assert page.locator('[data-testid="ade-version-badge"]').inner_text() == rail_ver, "Legacy / and /ade version badge must match identically"
+                # Verify live CSS Theme Token switching (paper -> warm -> dark)
+                theme_btn = page.locator('[data-testid="ade-theme-toggle"]')
+                theme_btn.wait_for(state="visible", timeout=5000)
+                assert page.locator('.ade-shell[data-theme="paper"]').count() == 1
+                theme_btn.click()
+                assert page.locator('.ade-shell[data-theme="warm"]').count() == 1
+                theme_btn.click()
+                assert page.locator('.ade-shell[data-theme="dark"]').count() == 1
+                theme_btn.click()
+                assert page.locator('.ade-shell[data-theme="paper"]').count() == 1
                 for tab_idx, expected_sel in ((0, ".ade-ring-svg"), (1, ".ade-subbar-strip"), (2, ".ade-stage-title"), (3, ".ade-stage-title"), (4, ".ade-stage-title")):
                     page.locator(".ade-mob-nav .ade-mob-tab").nth(tab_idx).click()
                     page.wait_for_selector(expected_sel, state="visible", timeout=8000)
                     page.wait_for_timeout(180)
                     ov_ade = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
                     assert ov_ade <= 2, f"/ade 390px horizontal overflow={ov_ade}px on tab {tab_idx}"
-                print("[PASS] Gate 8: /ade v7 Mother Vault (1-RTT bootstrap + Time-Rings default home + mobile 390px 5-tab zero overflow)")
+                    small_controls = page.evaluate("""() => {
+                        const sels = '.ade-mob-tab, .ade-btn, .ade-select, .ade-pill, .ade-subtab, .ade-icon-btn';
+                        const bad = [];
+                        for (const el of document.querySelectorAll(sels)) {
+                            const r = el.getBoundingClientRect();
+                            if (r.width === 0 || r.height === 0) continue;
+                            const st = window.getComputedStyle(el);
+                            if (st.display === 'none' || st.visibility === 'hidden') continue;
+                            if (r.height < 43.5) bad.push({cls: el.className, txt: (el.textContent || '').trim().slice(0, 24), h: Math.round(r.height * 10) / 10});
+                        }
+                        return bad;
+                    }""")
+                    assert small_controls == [], f"/ade 390px controls <44px on tab {tab_idx}: {small_controls}"
+                    if tab_idx == 3:
+                        # Mobile 390px Task Hall filter-switch regression: switching pills immediately updates DOM & keeps 0 overflow
+                        assert page.locator(".ade-row-card").count() == 16, f"Expected 16 active tickets on 390px, got {page.locator('.ade-row-card').count()}"
+                        page.locator(".ade-pill", has_text="待领").click()
+                        page.wait_for_selector("text=当前筛选下没有匹配的工单", state="visible", timeout=5000)
+                        assert page.locator(".ade-row-card").count() == 0, "Switching to open filter at 390px must show 0 rows"
+                        page.locator(".ade-pill", has_text="待验收").click()
+                        page.wait_for_selector(".ade-row-card", state="visible", timeout=5000)
+                        assert page.locator(".ade-row-card").count() == 16, "Switching to review filter at 390px must show 16 rows"
+                        page.locator(".ade-pill", has_text="活跃").click()
+                        page.wait_for_selector(".ade-row-card", state="visible", timeout=5000)
+                        ov_filter = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                        assert ov_filter <= 2, f"/ade 390px Task Hall filter switch overflow={ov_filter}px"
+                # v6.14.6 regression (TK-A8E87D): mobile Settings & Search reachable + accessible modal (role=dialog, aria-modal, Escape close, body scroll lock)
+                mob_set_btn = page.locator('[data-testid="ade-mob-settings-btn"]')
+                mob_set_btn.wait_for(state="visible", timeout=5000)
+                mob_set_btn.click()
+                page.wait_for_selector('[role="dialog"][aria-modal="true"]', state="visible", timeout=5000)
+                assert page.evaluate("document.body.style.overflow") == "hidden", "Modal must lock background scroll"
+                # Full Tab & Shift+Tab focus-trap loop regression: activeElement must NEVER escape dialog
+                page.wait_for_timeout(50)
+                for _ in range(6):
+                    page.keyboard.press("Tab")
+                    assert page.evaluate("!!document.querySelector('[role=\"dialog\"][aria-modal=\"true\"]')?.contains(document.activeElement)"), "Tab escaped modal focus trap"
+                for _ in range(3):
+                    page.keyboard.press("Shift+Tab")
+                    assert page.evaluate("!!document.querySelector('[role=\"dialog\"][aria-modal=\"true\"]')?.contains(document.activeElement)"), "Shift+Tab escaped modal focus trap"
+                page.keyboard.press("Escape")
+                page.wait_for_selector('[role="dialog"][aria-modal="true"]', state="hidden", timeout=5000)
+                assert page.evaluate("document.body.style.overflow") == "", "Closing modal must restore body scroll"
+                page.locator('[data-testid="ade-mob-search-btn"]').click()
+                page.wait_for_selector(".ade-stage-title", state="visible", timeout=5000)
+                assert "全仓检索" in page.inner_text(".ade-stage-title")
+                print("[PASS] Gate 8: /ade v7 Mother Vault (1-RTT bootstrap + Theme Tokens + inline SVG + mobile 390px >=44px + Settings/Search + a11y Escape modal)")
                 ctx.close()
 
                 # ==================== GATE 6: QA SANDBOX SSO + FULL-BUTTON DRY-RUN + ZERO MUTATION ====================
@@ -415,9 +490,16 @@ def run_e2e_suite() -> None:
 
                 qa_ctx = browser.new_context(viewport={"width": 1366, "height": 820})
                 qa_page = qa_ctx.new_page()
-                _attach_watchers(qa_page)
+                _attach_watchers(qa_page, allow_403=True)
                 qa_page.goto(qa_ticket_info["sso_url"], wait_until="networkidle")
                 qa_page.wait_for_url(f"{base_url}/", timeout=10000)
+                qa_page.wait_for_selector(".ade-shell", state="visible", timeout=8000)
+                # Verify /ade CommsView hides personal-transfer composer & shows forbidden banner under QA sandbox 403
+                qa_page.locator('button[title*="跨设备私传"]').click()
+                qa_page.wait_for_selector('[data-testid="transfer-forbidden-banner"]', state="visible", timeout=5000)
+                assert qa_page.locator('[data-testid="transfer-composer"]').count() == 0, "QA sandbox must hide transfer composer on 403"
+                # Switch to /legacy to verify full legacy QA banner + dry-run gates as well
+                qa_page.goto(f"{base_url}/legacy", wait_until="networkidle")
                 qa_page.wait_for_selector("#qaSandboxBanner", state="visible", timeout=8000)
                 banner_txt = qa_page.inner_text("#qaSandboxBanner")
                 assert "qa_muse-1" in banner_txt and "零改动生产数据" in banner_txt, f"Bad QA banner: {banner_txt}"
@@ -474,6 +556,16 @@ def run_e2e_suite() -> None:
                 qa_page.wait_for_selector("#v5ConnModal", state="visible", timeout=5000)
                 modal_html = qa_page.inner_html("#v5ConnModal")
                 assert real_secret not in modal_html, "SECURITY BREACH: real Bot secret leaked to QA sandbox!"
+                # v6.14.2 security regression: QA sandbox MUST get 403 on owner-only /v1/personal-transfer* & /v1/alumni*
+                qa_sec = qa_page.evaluate("""async () => {
+                    const b = await fetch('/v1/bootstrap').then(r => r.json());
+                    const s1 = (await fetch('/v1/personal-transfer')).status;
+                    const s2 = (await fetch('/v1/alumni')).status;
+                    const s3 = (await fetch('/v1/alumni/export?handle=x')).status;
+                    const s4 = (await fetch('/v1/alumni/page')).status;
+                    return { role: b.role, s1, s2, s3, s4 };
+                }""")
+                assert qa_sec == {"role": "qa_sandbox", "s1": 403, "s2": 403, "s3": 403, "s4": 403}, f"QA sandbox privilege escalation: {qa_sec}"
                 qa_ctx.close()
                 browser.close()
 

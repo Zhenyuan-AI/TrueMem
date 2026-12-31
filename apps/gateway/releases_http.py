@@ -54,7 +54,7 @@ class ReleasesGatewayApp:
 
     def _authorized(self, headers: dict[str, str]) -> bool:
         if not self.internal_token:
-            return True
+            return False
         auth_h = headers.get("authorization", "").strip()
         cand = auth_h[7:].strip() if auth_h.lower().startswith("bearer ") else ""
         return bool(cand) and hmac.compare_digest(cand, self.internal_token)
@@ -108,8 +108,8 @@ class ReleasesGatewayApp:
             await self._send_json(send, 401, {"ok": False, "error": "unauthorized"})
             return
 
-        role = headers.get("x-truemem-role", "owner").strip().lower()
-        actor = headers.get("x-truemem-actor", "owner").strip() or "owner"
+        role = headers.get("x-truemem-role", "").strip().lower() or "worker"
+        actor = headers.get("x-truemem-actor", "").strip() or "anonymous"
         base_url = headers.get("x-truemem-base-url", "").strip().rstrip("/")
         qs = parse_qs(bytes(scope.get("query_string") or b"").decode("utf-8", errors="replace"))
 
@@ -125,6 +125,9 @@ class ReleasesGatewayApp:
             if path == "/v1/releases/inbox-poll":
                 if method != "GET":
                     await self._send_json(send, 405, {"ok": False, "error": "method not allowed"})
+                    return
+                if role not in ("owner", "coordinator", "dispatcher"):
+                    await self._send_json(send, 403, {"ok": False, "error": "owner or coordinator role required"})
                     return
                 await self._send_json(send, 200, poll_cloud_dev_inbox(self.ops_dir, polled_by=actor, record_heartbeat=True))
                 return

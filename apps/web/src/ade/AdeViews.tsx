@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { AdeNavIcon } from './AdeIcons'
 import {
   apiGet,
   apiPost,
@@ -10,6 +11,7 @@ import {
   type AdePrItem,
   type AdeTicketItem,
 } from './adeApi'
+import { ConfirmActionDialog, type PendingConfirmAction } from './ConfirmActionDialog'
 import { routePath } from './routesManifest'
 
 const PAGE_SIZE = 30
@@ -23,6 +25,8 @@ export function TasksStage() {
   const [loading, setLoading] = useState(false)
   const [errMsg, setErrMsg] = useState('')
   const [selectedTicket, setSelectedTicket] = useState<AdeTicketItem | null>(null)
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null)
+  const [confirmBusy, setConfirmBusy] = useState(false)
   const [actionNotice, setActionNotice] = useState('')
 
   useEffect(() => {
@@ -141,7 +145,19 @@ export function TasksStage() {
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button className="ade-btn" onClick={() => handleTicketAction(selectedTicket.id, 'claim')}>认领</button>
-                  <button className="ade-btn primary" onClick={() => handleTicketAction(selectedTicket.id, 'approve')}>批准完结</button>
+                  <button
+                    className="ade-btn primary"
+                    onClick={() =>
+                      setPendingConfirm({
+                        title: '确认批准完结工单',
+                        message: `确定将工单 ${selectedTicket.id}（${selectedTicket.title}）标记为批准完结吗？`,
+                        confirmLabel: '确认批准完结',
+                        run: () => handleTicketAction(selectedTicket.id, 'approve'),
+                      })
+                    }
+                  >
+                    批准完结
+                  </button>
                   <button className="ade-btn" onClick={() => setSelectedTicket(null)}>收起</button>
                 </div>
               </div>
@@ -167,14 +183,48 @@ export function TasksStage() {
                   {c.summary && <div style={{ color: '#71717a', marginTop: 4, fontSize: 12 }}>{c.summary}</div>}
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                  <button className="ade-btn" onClick={() => handleCardAction(c.id, 'dismiss')}>暂缓</button>
-                  <button className="ade-btn primary" onClick={() => handleCardAction(c.id, 'approve')}>批准</button>
+                  <button
+                    className="ade-btn"
+                    onClick={() =>
+                      setPendingConfirm({
+                        title: '确认暂缓事项',
+                        message: `确定暂缓待确认事项「${c.title}」吗？`,
+                        confirmLabel: '确认暂缓',
+                        run: () => handleCardAction(c.id, 'dismiss'),
+                      })
+                    }
+                  >
+                    暂缓
+                  </button>
+                  <button
+                    className="ade-btn primary"
+                    onClick={() =>
+                      setPendingConfirm({
+                        title: '确认批准事项',
+                        message: `确定批准执行事项「${c.title}」吗？`,
+                        confirmLabel: '确认批准',
+                        run: () => handleCardAction(c.id, 'approve'),
+                      })
+                    }
+                  >
+                    批准
+                  </button>
                 </div>
               </div>
             ))}
           </div>
         )}
       </div>
+      <ConfirmActionDialog
+        pending={pendingConfirm}
+        busy={confirmBusy}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={async () => {
+          if (!pendingConfirm) return
+          setConfirmBusy(true)
+          try { await pendingConfirm.run() } finally { setConfirmBusy(false); setPendingConfirm(null) }
+        }}
+      />
     </>
   )
 }
@@ -185,6 +235,8 @@ export function AutomationsStage() {
   const [proStatus, setProStatus] = useState<Record<string, unknown> | null>(null)
   const [errMsg, setErrMsg] = useState('')
   const [notice, setNotice] = useState('')
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null)
+  const [confirmBusy, setConfirmBusy] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -241,7 +293,19 @@ export function AutomationsStage() {
                 状态：{errMsg ? '获取异常' : String(dreamInfo?.status || dreamInfo?.state || '加载中…')}
               </div>
             </div>
-            <button className="ade-btn primary" onClick={triggerDream}>立即运行</button>
+            <button
+              className="ade-btn primary"
+              onClick={() =>
+                setPendingConfirm({
+                  title: '确认触发夜间记忆整理',
+                  message: '立即运行后台夜间记忆整理将消耗一次整理配额，是否继续？',
+                  confirmLabel: '确认立即运行',
+                  run: triggerDream,
+                })
+              }
+            >
+              立即运行
+            </button>
           </div>
         ) : (
           <div className="ade-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
@@ -251,10 +315,32 @@ export function AutomationsStage() {
                 状态：{errMsg ? '获取异常' : String(proStatus?.status || (proStatus?.running ? '运行中' : proStatus ? '就绪' : '加载中…'))}
               </div>
             </div>
-            <button className="ade-btn primary" onClick={triggerProactive}>手动触发</button>
+            <button
+              className="ade-btn primary"
+              onClick={() =>
+                setPendingConfirm({
+                  title: '确认手动触发主动巡检',
+                  message: '立即触发一次后台主动巡检脉冲，是否继续？',
+                  confirmLabel: '确认触发',
+                  run: triggerProactive,
+                })
+              }
+            >
+              手动触发
+            </button>
           </div>
         )}
       </div>
+      <ConfirmActionDialog
+        pending={pendingConfirm}
+        busy={confirmBusy}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={async () => {
+          if (!pendingConfirm) return
+          setConfirmBusy(true)
+          try { await pendingConfirm.run() } finally { setConfirmBusy(false); setPendingConfirm(null) }
+        }}
+      />
     </>
   )
 }
@@ -339,8 +425,8 @@ export function BotStage({ bot }: { bot: AdeBotItem | null }) {
             <option value="task">派发任务</option>
             <option value="note">写入笔记</option>
           </select>
-          <button className="ade-btn primary" disabled={sending} onClick={submit}>
-            {sending ? '发送中…' : '发送 ↑'}
+          <button className="ade-btn primary" style={{ gap: 4 }} disabled={sending} onClick={submit}>
+            {sending ? '发送中…' : <>发送 <AdeNavIcon name="arrowUp" size={13} /></>}
           </button>
         </div>
       </div>

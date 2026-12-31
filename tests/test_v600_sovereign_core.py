@@ -366,10 +366,11 @@ class TestV600SovereignCore(unittest.TestCase):
             src = (SCRIPTS_DIR / fname).read_text(encoding="utf-8")
             hits = re.findall(r"window\.(?:confirm|prompt|alert)\(", src)
             self.assertEqual(hits, [], f"Native browser dialog found in {fname}: {hits}")
-        ui_src = (SCRIPTS_DIR / "truemem_ui.py").read_text(encoding="utf-8")
+        ui_src = (SCRIPTS_DIR / "truemem_ui.py").read_text(encoding="utf-8") + "\n" + tui.HTML_PAGE
         self.assertIn(".v5-modal-bg", ui_src)
         self.assertIn('id="tmDialogModal"', ui_src)
         self.assertNotIn("if (d.username) document.getElementById('lgUser').value = d.username", ui_src)
+        self.assertEqual(re.findall(r"window\.(?:confirm|prompt|alert)\(", tui.HTML_PAGE), [])
         # V6.2.0 aesthetic gate: ZERO colored system emojis in rendered UI pages
         color_emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\u26A0\u26A1\u2705\u270F\u274C\u23F3\u231B]")
         for label, html_doc in (
@@ -677,7 +678,8 @@ class TestV600SovereignCore(unittest.TestCase):
                             )
                         }
 
-                # First verify default assistant_draft mode
+                # First verify explicit assistant_draft mode (default is now auto_team + L1 cap=3 per Boss approval)
+                peng.save_engine_config(ops, {"dream_dispatch_mode": "assistant_draft", "auto_dispatch_l1": False})
                 run_draft = peng.run_driver("05_team_ops_driver", db_path=db, ops_memory_dir=ops, llm_client=_FakeLLM())
                 self.assertTrue(run_draft["ok"])
                 self.assertEqual(run_draft["dispatch_mode"], "assistant_draft")

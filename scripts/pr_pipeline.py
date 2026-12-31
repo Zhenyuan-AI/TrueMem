@@ -170,16 +170,16 @@ def collect_repo_mirror_files(repo_dir: Path, project_name: str) -> dict[str, An
 
 def build_public_code_readme(project_manifests: list[dict[str, Any]]) -> str:
     rows = "\n".join(
-        f"| `{m['project']}` | `{m.get('commit') or '-'}` | {m.get('file_count', 0)} 个文件 | {m.get('synced_at', '')} |"
+        f"| `{m.get('project') or m.get('project_id') or '-'}` | `{m.get('mirror_role') or 'git_pr_mirror'}` | `{m.get('commit') or m.get('version') or '-'}` | {m.get('file_count', m.get('mirrored_files', 0))} 个文件 | {m.get('synced_at') or m.get('mirrored_at') or ''} |"
         for m in project_manifests
     )
     return (
         "# TrueMem 母仓代码镜像区与原生 PR 提交流程（[R-034]）\n\n"
         "> **核心铁律**：全体伙伴不再直接向 GitHub 生产仓库提交代码（彻底消除审批卡点与账号风控）。\n"
-        "> 本目录为现役开放协同项目的**只读脱敏源码镜像**，修改提交一律走「本人子仓 PR + 总管安检合并上线」闭环。\n\n"
+        "> 本目录为现役开放协同项目的**只读脱敏源码镜像**（`canonical_release_mirror` 为发版包正本含 `_LATEST_RELEASE.json`，`git_pr_mirror` 为 Git 工作树 PR 基线），修改提交一律走「本人子仓 PR + 总管安检合并上线」闭环。\n\n"
         "## 一、当前已镜像项目\n\n"
-        "| 项目名 | 基线 Commit | 文件数 | 最近同步时间 |\n"
-        "|---|---|---|---|\n"
+        "| 镜像目录 | 定位角色 | 基线 Commit / 版本 | 文件数 | 最近同步时间 |\n"
+        "|---|---|---|---|---|\n"
         f"{rows}\n\n"
         "## 二、4 步提交母仓 PR（0 审批弹窗 · 全程走 MCP 工具）\n\n"
         "1. **只读查看现役源码**：调用 `workspace_list(bot='_public', folder='代码仓/<项目名>', recursive=true)` 与 `workspace_read(bot='_public', path='代码仓/<项目名>/<文件路径>')`；\n"
@@ -360,7 +360,7 @@ def validate_pr_submission(
             continue
         raw_bytes = fp.read_bytes()
         if len(raw_bytes) > MAX_MIRROR_FILE_BYTES:
-            issues.append(f"单文件超过 512KB 上限：{rel}")
+            issues.append(f"单文件超过 {MAX_MIRROR_FILE_BYTES // (1024 * 1024)}MB 上限：{rel}")
             continue
         if b"\x00" in raw_bytes[:4096]:
             issues.append(f"禁止提交二进制内容：{rel}")

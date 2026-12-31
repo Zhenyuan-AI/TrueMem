@@ -423,6 +423,17 @@ class TestOrgEcologyAndPlaybooks(unittest.TestCase):
                     qa_ok = mhttp.issue_qa_sandbox_ticket("worker-1", ttl_minutes=60, public_base_url="https://vault.example.com")
                     self.assertTrue(qa_ok["ok"])
                     self.assertNotIn("temp_password", qa_ok)
+                    # Missing public URL MUST fail closed instead of leaking 127.0.0.1
+                    orig_pub = os.environ.pop("TRUEMEM_PUBLIC_URL", None)
+                    orig_al = os.environ.pop("TRUEMEM_ALLOW_LOCALHOST_URL", None)
+                    try:
+                        with self.assertRaises(RuntimeError):
+                            mhttp.issue_qa_sandbox_ticket("worker-1", ttl_minutes=60)
+                    finally:
+                        if orig_pub is not None:
+                            os.environ["TRUEMEM_PUBLIC_URL"] = orig_pub
+                        if orig_al is not None:
+                            os.environ["TRUEMEM_ALLOW_LOCALHOST_URL"] = orig_al
                 finally:
                     if orig_env is not None:
                         os.environ["TRUEMEM_ENABLE_QA_SANDBOX"] = orig_env

@@ -104,6 +104,50 @@ class TestCommercialHygiene(unittest.TestCase):
         for name in retired:
             self.assertFalse((SCRIPTS_DIR / name).exists(), f"Legacy personal file {name} still inside scripts/")
 
+    def test_engine_zero_subproject_hardcoding(self) -> None:
+        subproj_re = re.compile(r"(truesight|\u771f\u77b3)", re.IGNORECASE)
+        violations: list[str] = []
+        for sub in ("core", "plugins"):
+            base = REPO_ROOT / sub
+            if not base.exists():
+                continue
+            for fp in sorted(base.rglob("*.py")):
+                if "__pycache__" in fp.parts:
+                    continue
+                rel = fp.relative_to(REPO_ROOT)
+                for lineno, line in enumerate(fp.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
+                    m = subproj_re.search(line)
+                    if m:
+                        violations.append(f"{rel}:{lineno} hardcoded sub-project token {m.group(0)!r}")
+        self.assertEqual(violations, [], "Sub-project hardcoding violations:\n" + "\n".join(violations))
+
+    def test_ade_css_uses_theme_tokens_without_bare_hex(self) -> None:
+        css_p = REPO_ROOT / "apps" / "web" / "src" / "ade" / "ade.css"
+        self.assertTrue(css_p.is_file(), "ade.css must exist")
+        txt = css_p.read_text(encoding="utf-8")
+        var_defs = re.findall(r"(--ade-[a-z0-9-]+)\s*:", txt)
+        self.assertGreaterEqual(len(set(var_defs)), 15, "ade.css must define >=15 semantic --ade-* theme tokens")
+        self.assertIn('[data-theme="dark"]', txt, "ade.css must provide dark theme token overrides")
+        # Strip theme token declaration blocks (:root { ... } and [data-theme="..."] { ... }) and assert zero bare hex literals remain
+        stripped = re.sub(r"(?::root|\.ade-shell\[data-theme=\"[^\"]+\"\])\s*\{[^}]*\}", "", txt, flags=re.DOTALL)
+        stripped = re.sub(r"/\*.*?\*/", "", stripped, flags=re.DOTALL)
+        bare_hex = re.findall(r"#[0-9a-fA-F]{3,8}\b", stripped)
+        self.assertEqual(bare_hex, [], f"ade.css component rules must not hardcode bare hex colors: {bare_hex}")
+
+    def test_ade_tsx_zero_bare_symbol_glyphs_and_zero_v7_version_fallback(self) -> None:
+        ade_dir = REPO_ROOT / "apps" / "web" / "src" / "ade"
+        bad_glyph_re = re.compile(r"[◎⬡◈▤☾⚙✦★☆◆◇■□●○✎✕✓→←↑↓📁📄📎📱🤖🏢]")
+        violations: list[str] = []
+        for fp in sorted(ade_dir.glob("*.tsx")):
+            txt = fp.read_text(encoding="utf-8")
+            for lineno, line in enumerate(txt.splitlines(), start=1):
+                found = bad_glyph_re.findall(line)
+                if found:
+                    violations.append(f"{fp.name}:{lineno} bare Unicode icon glyph {found}")
+        shell_txt = (ade_dir / "AdeShell.tsx").read_text(encoding="utf-8")
+        self.assertNotIn(": 'v7'", shell_txt, "AdeShell.tsx must not hardcode 'v7' version fallback")
+        self.assertEqual(violations, [], "Bare Unicode icon glyph violations:\n" + "\n".join(violations))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

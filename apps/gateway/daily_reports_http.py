@@ -28,7 +28,7 @@ class DailyReportsGatewayApp:
 
     def _authorized(self, headers: dict[str, str]) -> bool:
         if not self.internal_token:
-            return True
+            return False
         auth_h = headers.get("authorization", "").strip()
         cand = auth_h[7:].strip() if auth_h.lower().startswith("bearer ") else ""
         return bool(cand) and hmac.compare_digest(cand, self.internal_token)
@@ -79,6 +79,10 @@ class DailyReportsGatewayApp:
                 await self._send_json(send, 200, res)
                 return
             if method == "POST":
+                role = headers.get("x-truemem-role", "").strip().lower()
+                if role == "qa_sandbox":
+                    await self._send_json(send, 403, {"ok": False, "error": "qa_sandbox is read-only"})
+                    return
                 raw = await self._read_body(receive)
                 body = json.loads(raw.decode("utf-8")) if raw else {}
                 actor = headers.get("x-truemem-actor", "").strip()

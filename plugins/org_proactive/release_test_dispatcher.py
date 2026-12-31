@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from plugins.org_proactive.governance_gates import check_daily_release_throttle, filter_active_online_candidates
 from plugins.org_proactive.release_hub import get_release_manifest, normalize_dimensions
 
 _CST = timezone(timedelta(hours=8))
@@ -104,6 +105,9 @@ def _select_testers_and_reviewers(ops_dir: Path, project_id: str, version: str) 
         ftags = {str(x).strip().lower() for x in (ent.get("function_tags") or [])}
         if "peer_review_audit" in ftags or "ticket_verifier" in caps or "qa_verifier" in caps or tier == "reviewer":
             reviewers.append(m)
+
+    eligible, _skipped_offline = filter_active_online_candidates(ops, eligible, offline_hours=24.0)
+    reviewers, _ = filter_active_online_candidates(ops, reviewers, offline_hours=24.0)
 
     def _rank(ag: str) -> tuple[int, int, str]:
         has_hb = 0 if ag in hb_bots or ag.lower() in hb_bots else 1
@@ -242,6 +246,10 @@ def dispatch_project_release_tests(
     if dkey in state["dispatches"] and not force_dispatch:
         prev = state["dispatches"][dkey]
         return {"ok": True, "project_id": pid, "version": ver, "idempotent_skip": True, "dispatched": prev.get("tickets", [])}
+
+    ok_freq, freq_reason = check_daily_release_throttle(ops, pid, ver, max_per_day=1, force=force_dispatch)
+    if not ok_freq:
+        return {"ok": True, "project_id": pid, "version": ver, "throttled": True, "reason": freq_reason, "dispatched": []}
 
     testers, reviewers, all_members = _select_testers_and_reviewers(ops, pid, ver)
     if not testers:

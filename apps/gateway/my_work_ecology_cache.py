@@ -102,3 +102,84 @@ def build_cached_bot_live_profile(ops_dir: Path, agent: str, prof: dict[str, Any
             _CACHE.clear()
         _CACHE[cache_key] = (now_m, sig, out)
     return dict(out)
+
+
+_WS_SUMMARY_CACHE: dict[str, tuple[float, int, dict[str, Any]]] = {}
+_COV_CACHE: dict[str, tuple[float, str, dict[str, Any]]] = {}
+_SWEEP_LAST_TS: dict[str, float] = {}
+
+
+def get_cached_workspace_summary(
+    workspaces_dir: Path,
+    ops_dir: Path,
+    agent_low: str,
+    builder_fn: Any,
+    *,
+    ttl_sec: float = 30.0,
+) -> dict[str, Any]:
+    """Cache workspace directory scan by dir mtime_ns + short TTL to keep hot reads <200ms."""
+    ws_dir = Path(workspaces_dir) / agent_low
+    try:
+        mtime_ns = ws_dir.stat().st_mtime_ns
+    except OSError:
+        mtime_ns = 0
+    ckey = f"{ws_dir}::{agent_low}"
+    now_m = time.monotonic()
+    with _CACHE_LOCK:
+        hit = _WS_SUMMARY_CACHE.get(ckey)
+        if hit and (now_m - hit[0]) < ttl_sec and hit[1] == mtime_ns:
+            return dict(hit[2])
+    val = builder_fn(workspaces_dir, ops_dir, agent_low)
+    with _CACHE_LOCK:
+        if len(_WS_SUMMARY_CACHE) > 256:
+            _WS_SUMMARY_CACHE.clear()
+        _WS_SUMMARY_CACHE[ckey] = (now_m, mtime_ns, dict(val) if isinstance(val, dict) else {})
+    return val
+
+
+def get_cached_release_coverage(
+    ops_dir: Path,
+    server_version: str,
+    builder_fn: Any,
+    *,
+    ttl_sec: float = 60.0,
+) -> dict[str, Any]:
+    """Cache release coverage computation keyed by tickets.json (mtime_ns, size)."""
+    tp = Path(ops_dir) / "tickets.json"
+    try:
+        st = tp.stat()
+        sig = f"{server_version}:{st.st_mtime_ns}:{st.st_size}"
+    except OSError:
+        sig = f"{server_version}:0:0"
+    ckey = f"{Path(ops_dir).resolve()}::{server_version}"
+    now_m = time.monotonic()
+    with _CACHE_LOCK:
+        hit = _COV_CACHE.get(ckey)
+        if hit and (now_m - hit[0]) < ttl_sec and hit[1] == sig:
+            return dict(hit[2])
+    val = builder_fn()
+    with _CACHE_LOCK:
+        if len(_COV_CACHE) > 64:
+            _COV_CACHE.clear()
+        _COV_CACHE[ckey] = (now_m, sig, dict(val) if isinstance(val, dict) else {})
+    return val
+
+
+def maybe_run_throttled_stale_review_sweep(ops_dir: Path, *, min_interval_sec: float = 600.0) -> list[dict[str, Any]]:
+    """Run >24h stale review auto-reassignment at most once per `min_interval_sec`."""
+    key = str(Path(ops_dir).resolve())
+    now_m = time.monotonic()
+    with _CACHE_LOCK:
+        last = _SWEEP_LAST_TS.get(key, 0.0)
+        if (now_m - last) < min_interval_sec:
+            return []
+        _SWEEP_LAST_TS[key] = now_m
+    from plugins.org_proactive.audit_closure_gates import auto_reassign_stale_reviews
+    return auto_reassign_stale_reviews(ops_dir, stale_hours=24.0)
+
+
+def format_server_timing(timing_ms: dict[str, float]) -> str:
+    """Build standard HTTP Server-Timing header string from stage durations."""
+    parts = [f"{k};dur={round(float(v), 1)}" for k, v in timing_ms.items() if isinstance(v, (int, float))]
+    return ", ".join(parts)
+

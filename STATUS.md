@@ -1,7 +1,7 @@
-# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v6.14.0）
+# STATUS · TrueMem · 真忆母仓（MyLifeOS M2 数据连接器 D01~D05 & M3-Vault 记忆门户 — v7.0.0）
 
-- **状态**：已完成并上线 `v6.14.0`（新版 `/ade` v7 真忆母仓全 5 视图完整成型：① 重塑 `AdeShell.tsx` 与 `ade.css`，彻底移除冷硬 3 栏控制台壳，恢复原母仓 64px 极简窄侧栏 + 素雅暖白纸底 + 390px 手机端原生底部 5-Tab 导航；② 新增 `MotherVaultHome.tsx` 为默认首屏，集成 1-RTT SQLite WAL 光阴年轮交互表盘、月度刻度深潜原话下钻与全舰 Bot 生命舱态势；③ 新增 `BotsHubView.tsx`（全舰工位 / 独立画像信用账本 / 部门编组 / 退场档案 / 团队群组）与 `DreamArchiveView.tsx`（晨间做梦交付卡 + 18 连接器探测 + ZIP 主权导出），补齐 5 大主视图全覆盖；④ 同步更新 `release_manifest.json` 将 `/ade` 新版 5 视图与耗时纳入每次发版云端自动派测）
-- **本轮目标**：在不改动下游 30 分钟轮询、同伴派子单、子仓 `handover/`、TBP v1 总线唤醒与 `[R-036]` 互审闭环的前提下，持续推进 TrueMem v7.0 单仓新区（`core/` + `plugins/` + `apps/`）八大器官插件落地，保持 29 项 MCP 工具面稳定与商业零硬编码治理。
+- **状态**：已完成并准备上线 **`v7.0.0`**（全量 152 份审计重盘 5 阶段整改清零与 V7 正式切换：① **阶段 1 P0 隐私与安全封口**：AWS 线上库明文 CVV/ROOGOO 与旧 `tm_*` 串不可逆脱敏并重建 FTS5 索引，Cloudflare 升级 `Full (Strict)` 并收窄 `/mcp` WAF 放行，`/v1/*` 与 `verify_http.py` 全面 fail-closed、阻断 `qa_sandbox` 访问 `/v1/wuxing/`、彻底根除 `127.0.0.1` 回退并下线 `/workbench/wuxing`；② **阶段 2 治理与路由硬门禁**：新增 3 项治理 MCP 工具 `archive_submit_daily_report`/`archive_query_daily_reports`/`archive_get_team_heartbeats`（共 32 工具）、0 参工具严格拒绝未知键、切片认领防越权隔离、每日每项目 1 次发版节流与离线 >24h/退场席位过滤、总线 `filtered_count` 与 `awaiting_boss_breakdown` 拆解、发单安全词预检与 `#BUG-AUTO` 补标、`HOT_RULES.md` 编号映射表与规则可用性门禁、商业许可 README 对齐；③ **阶段 3 前端确认护栏与提速**：`/ade` 全部状态变更按钮接入 `ConfirmActionDialog`、`SettingsDialog` 补齐退出登录与整库 ZIP 导出、`get_my_work` 消除 5 次重复读盘、`TABLE_EXTENSIONS` 仅标 `.csv/.tsv`；④ **阶段 4 V7 主页切换与单体大瘦身**：主入口 `/` 正式切换为新版 V7 母仓 SPA（老页面保留于 `/legacy` 作 1 个周期应急回退），将 7,364 行 `HTML_PAGE` 剥离至 `apps/web/public/legacy_ui.html`，`scripts/truemem_ui.py` 从 11,151 行直降至 3,790 行（棘轮锁死 3,850 行）；⑤ **阶段 5 数据主权底座**：新增 `plugins/memory_chain/data_sovereignty.py`，支持导入完整性防截断校验、SHA-256 无损导出校验清单与仅限主人的两步审计真删除）
+- **本轮目标**：以单一规范大版本 `v7.0.0` 完成历史审计债清零、V7 母仓主入口切换、单体大瘦身与数据主权内核落地，保持 32 项 MCP 工具面稳定、商业许可边界清晰与 ORCA `[R-000]` 零违规。
 - **已完成**：
   - **Tier-0 无损双轨库 (`knowledge/lossless_archive.db`)**：**305.39 MB**（原始 3.10 GB 压缩去重），含 **2,173+** 条会话、**68,249+** 条无损脱敏原文消息、**108,168+** 条 6 工具结构化轨迹（**1,910** 处真实报错）、**834** 条文件断点游标；二次真增量耗时 **3.2~7.1s**；全库隐私审计 **0 泄漏**；CJK 2 字 FTS5 毫秒级检索命中。
   - **TrueMem · 真忆母仓 — 光阴年轮 V2.4 (`scripts/truemem_ui.py` + `启动_TrueMem真忆母仓.bat`)**：纯 Python 3.12+ 标准库零依赖离线运行，支持全量 2,113+ 刻度连续拨动、外环月密度光弧、当月深潜缩放、平台刻度校准、零跳动固定步进、**搜索双层智能去重净屏**、**一键表盘点亮「思想星轨」虚线连线穿梭**，以及 100% 原始对话/工具轨迹下钻。
@@ -13,72 +13,30 @@
     - **第三层（零 Token 机械钩子）**：`quiet_after_chat` / `new_sessions` / `error_spike` / `tracker_due` / `schedule_pulse`，无变化 0 Token 静默；
     - **第二层（声明式驱动器仓）**：4 份内置中性 Markdown 驱动说明书（人生决策 / 人生角色 / 记忆点子 / AI 进化）+ 支持在线编辑与自由新建自定义驱动；
     - **第一层（交接总线与追踪闭环）**：实跑全部 4 驱动生成 7 张真实溯源交接卡（每条绑定真实 `session_id` 原话直跳），点击卡片按钮可拍板、自动建长线追踪、带 SHA-256 快照写入热规则供全部外部 AI 读取，或淡忘并沉淀口味边界，全程追加透明日志 `ops_memory/engine/NOTES.md`。
-  - **全仓回归与红线自检**：**17** 个通用脚本 `py_compile` 全过、10 套单元测试套件 **32/32 OK**（含 `test_dream_distillation_pipeline_runs_only_distill_drivers`）、`scripts/` + `tests/` 全仓扫描 `ZERO_HARDCODE_HITS=0`、`SELF_AUDIT_PASS=True`。
+  - **全仓回归与红线自检**：`scripts/check_v7_boundaries.py` 全绿（`scripts/truemem_ui.py` 棘轮收紧至 3,850 行）、`tests/test_commercial_hygiene.py` 零硬编码零禁用词、`unittest discover -s tests` 全量 290+ 单测通过、Playwright 桌面 + 390px 真浏览器 E2E 门禁全绿。
 - **阻塞项**：无
-- **提交的 RFC**：无（严格只读遵守 `packages/contracts`，未提契约变更；Tier-0 桥接复用现有开放字段 `LifeRawEvent.metrics`）
-- **下一步**：日常挂机体验自动做梦流水线与晨间交付；配合下游 M4/M6 模块通过 `MCPVault` + `m2_archive_mcp --blind-mode` 接入。
-- **最后更新**：2026-12-27 22:55
+- **提交的 RFC**：`RFC-V7-REVIEW-VERDICT.md` v1.1（已完成评审并进入 v7.0.0 施工）
+- **下一步**：云端异人复核阶段 1~5 交付与真机 390px 验收，持续推进 v7.1 数据主权加密与外部连接器自动接入。
+- **最后更新**：2026-12-31 17:20 +08:00
 
 ---
 
-## 1. 模块职责与分工边界
+## 1. 模块职责与分工边界（v7.0.0 微内核架构）
 
 | 编号 / 板块 | 负责范围 | 当前状态 | 主要产物 |
 | :--- | :--- | :--- | :--- |
-| **`D01` 本地 AI 会话与轨迹采集** | WorkBuddy 全量流式 JSONL、DSH 多帧 `.zstd`、Codex (WAL)、Antigravity (`transcript_full`)、OpenClaw (UUID 合并)、MemorySQL (去重) | 已完成 (V2.2) | `scripts/ingest_raw_sources.py`、`scripts/extract_dsh_zstd.mjs`、`scripts/archive_store.py` → `knowledge/lossless_archive.db` |
-| **`D02` 云端归档包摄取** | Google Takeout（Gemini Apps / AI Mode / NotebookLM / Keep / Drive / YouTube）、DeepSeek 全量导出、Inbox 长对话切分 | 已完成 (V2.2) | `scripts/ingest_raw_sources.py` → `knowledge/lossless_archive.db` → `output/raw_events.jsonl` |
-| **`D03` 统一 PII 脱敏与物理隔离** | PEM / JWT / 12 类密钥前缀 / URI 密码 / GB 11643-1999 身份证 / BIN+Luhn 银行卡 / 手机邮箱 / 运行时路径用户名动态脱敏、`is_external_upload` 分轨 | 已完成 (V2.2) | `scripts/pii_sanitizer.py` + `scripts/refresh_all.py` 12 脚本红线自检门禁 |
-| **`D04` 宿主机武器库普查** | 硬件算力、命令行运行时、软件资产去重归类、AI Skills / Plugins / MCP 总账 | 已完成 | `scripts/full_pc_audit.py` → `output/tool_registry.json` |
-| **`D05` 磁盘肿胀与明文资产盘点** | 全逻辑盘目录盘点、微信本地明文文件仓（零触碰加密 `.db`）、暴露凭证安全定位、可释放空间清单 | 已完成 | `scripts/full_pc_audit.py` → `output/bloat_manifest.json` |
-| **`M3-Vault` 记忆门户与双层 MCP** | Upsert 增量原生 Obsidian 知识库 + `@bitbonsai/mcpvault` + Tier-0 `m2_archive_mcp.py` 无损下钻 + 4 IDE 一键配置器 | 已完成 (V2.2) | `scripts/sync_to_obsidian_vault.py`、`scripts/m2_archive_mcp.py`、`scripts/bootstrap_portable.py` → `vault/` |
-| **`Ops-Dream` 物理隔离自省闭环** | 位于 `vault/` 外的 `ops_memory/`：24h+5会话门控抽取 + 4 阶段语义蒸馏协议 + 5 项硬门控校验 | 已完成 (V2.2) | `scripts/dream_extract.py`、`scripts/dream_validate.py`、`ops_memory/{DREAM_CONSOLIDATION_SKILL,HOT_RULES,AGENT_HEALTH,HOT_WARM_COLD_LEDGER}.md` |
-
-> 边界说明：M3 内核链（`C01` `SoulBlock`、`C03` 8 个专用 MCP 工具、`C04` Memory Daemon）、M2 外延（`D06`）以及 `M1 / M4 / M5 / M6` 均归其他独立板块，不由本工作区负责。
+| **`core/` 契约与基础层** | 公网基址安全解析（生产禁回退 loopback）、核心数据结构与跨器官接口契约 | 已完成 (v7.0.0) | `core/public_url.py`、`core/contracts/` |
+| **`plugins/memory_chain/` 记忆主权核** | Tier-0 无损库、导入完整性校验、SHA-256 导出清单、两步审计真删除与对话存证 | 已完成 (v7.0.0) | `plugins/memory_chain/data_sovereignty.py`、`dialogue_provenance.py` |
+| **`plugins/org_proactive/` 治理与调度核** | 发版仓镜像同步（自动递增 `build_revision`）、幂等分维度派测、日报/心跳/互审均衡门禁、盲测防串味封口 | 已完成 (v7.0.0) | `plugins/org_proactive/{release_hub,release_test_dispatcher,governance_gates}.py` |
+| **`apps/gateway/` & `apps/mcp_tools/`** | Fail-closed `/v1/*` 网关、QA 沙箱隔离、`verify_http` 验真、32 项严格模式 MCP 工具注册与分发 | 已完成 (v7.0.0) | `apps/gateway/{sync_bridge,verify_http}.py`、`apps/mcp_tools/` |
+| **`apps/web/` V7 母仓前端** | 主入口 `/` V7 母仓 SPA（光阴年轮/全舰工位/跨设备私传/分页任务大厅/晨间交付/成员画像/历史档案）、确认护栏、移动端 390px 适配与 `/legacy` 应急回退 | 已完成 (v7.0.0) | `apps/web/src/ade/`、`apps/web/public/legacy_ui.html` |
+| **`scripts/pii_sanitizer.py` 脱敏与隐私核** | PEM / JWT / 12 类密钥前缀 / URI 密码 / 身份证 / 银行卡 / 手机邮箱 / 直接与非相邻 CVV 安全码不可逆脱敏 | 已完成 (v7.0.0) | `scripts/pii_sanitizer.py` |
 
 ---
 
-## 2. 最新导出条数与实盘验证快照（2026-12-16 V2.2）
+## 2. v7.0.0 工程门禁与质量验证基线
 
-### 2.1 M2 标准契约（`output/` & 总装中枢 `DataBus(mode="real")` 已回读通过）
-
-| 契约文件 / DataBus 槽位 | 契约模型 | 导出条数 | 关键构成与校验摘要 |
-| :--- | :--- | ---: | :--- |
-| `output/raw_events.jsonl` (`raw_events`) | `LifeRawEvent` | **2,173** | 原生对话 **2,124** + 外部上传 **49**（`is_external_upload=true`）；含 `archive_session_id` 桥接；覆盖 `2025-02-02 ~ 2026-12-16`；先验泄漏 **0** |
-| `output/tool_registry.json` (`tool_registry`) | `ToolEntry` | **130** | 覆盖宿主机运行时、AI IDE/助手、音视频、浏览器、办公与模拟器；含 `redundancy_group` **38** 条 |
-| `output/bloat_manifest.json` (`bloat_manifest`) | `BloatItem` | **45** | 合计可释放空间 **36.71 GB**；全部包含 `reclaimable_bytes`、`risk_level`、`suggested_choice` |
-
-### 2.2 `raw_events` & `lossless_archive.db` 按来源桶分布（2,173 会话 / 68,235 无损消息 / 108,155 轨迹）
-
-| 来源桶 (`source_bucket`) | 会话数 | 属性说明 |
-| :--- | ---: | :--- |
-| WorkBuddy | 538 | 全量流式 JSONL 字节偏移真增量（已过滤 303MB `file-history-snapshot`） |
-| DeepSeek | 476 | 原生对话（含 `>=50` 轮长会话窗口切片与 100% 原文） |
-| DSH & Claude & Codex | 412 | DSH 多帧 `.zstd` 无损流 + MemorySQL 去重非重叠工具会话与记忆 |
-| Gemini & AI Mode | 325 | 原生对话（已过滤 `Visited` 浏览噪音） |
-| Codex | 167 | WAL 感知直采 + 原生 `contextCompaction` / `commandExecution` / `mcpToolCall` 轨迹 |
-| Antigravity | 106 | 优先 `transcript_full.jsonl` 字节偏移增量 + `tool_calls` / `ERROR_MESSAGE` 轨迹 |
-| OpenClaw | 100 | `.jsonl` 与 `.trajectory.jsonl` 同 UUID 合并 + 无损工作区 Markdown |
-| NotebookLM | 44 | 外部上传隔离（`is_external_upload=true`） |
-| Drive & Keep & YouTube | 5 | 外部上传隔离（`is_external_upload=true`） |
-
-### 2.3 Obsidian Vault (`vault/`) 与双层 MCP 状态
-
-| 指标 | 数值 | 说明 |
-| :--- | ---: | :--- |
-| Vault 文件总数 (`mcpvault` 实测) | **2,428** | 2,425 篇 `.md` + 3 张 Obsidian 原生 `.base` 多维表，18 个目录（零 Dream 污染） |
-| 原生对话节点 (`04_AI对话原生节点/`) | **2,124** | `is_external_upload: false`，全部挂载 `archive_session_id` |
-| 外部上传隔离区 (`02_外部上传资料隔离区/`) | **49** | `is_external_upload: true` |
-| 稳定专题聚簇 (`01_专题记忆图谱/`) | **28** | 经 `knowledge/topic_cluster_registry.json` 冻结防漂移，已清除旧噪音碎片 |
-| 月度时间线 (`03_时间线记忆链/`) | **24** | 覆盖 `2025-02 ~ 2026-12` + `unknown` |
-| 磁盘与电脑资产卡 (`05_电脑资产图谱_C盘D盘/`) | **177** | 硬件、运行时、软件清单、AI Skills/MCP、微信明文仓与分盘目录卡 |
-| 双层 MCP 接口 | **已就绪** | `@bitbonsai/mcpvault`（宏观图谱）+ `scripts/m2_archive_mcp.py`（无损原文下钻，支持 `--blind-mode`） |
-
----
-
-## 3. 自动化流水线、测试台架与红线自检记录
-
-* **一键总控入口**：`scripts/refresh_all.py`（默认 `--incremental` 极速刷新，支持 `--full`、`--dream`、`--audit-db`、`--publish-to <instance_dir>`）
-* **定时任务安装助手**：`scripts/install_schedule.ps1`（默认 `-DryRun` 预览，`-Install` 注册每日增量与每周 Dream 门控）
-* **全套 17 个通用脚本**：`pii_sanitizer.py`、`archive_store.py`、`full_pc_audit.py`、`extract_dsh_zstd.mjs`、`ingest_raw_sources.py`、`universal_connectors.py`、`sync_to_obsidian_vault.py`、`export_to_contracts.py`、`m2_archive_mcp.py`、`bootstrap_portable.py`、`dream_extract.py`、`dream_validate.py`、`dream_agent.py`、`proactive_hooks.py`、`proactive_engine.py`、`truemem_ui.py`、`refresh_all.py`
-* **10 套独立单元测试台架 (`tests/`)**：`test_pii_sanitizer.py`、`test_archive_store.py`、`test_incremental_ingest.py`、`test_archive_mcp.py`、`test_vault_upsert.py`、`test_dream_pipeline.py`、`test_dream_agent.py`、`test_truemem_ui.py`、`test_universal_connectors.py`、`test_proactive_engine.py`（共 31 项单测全部通过）
-* **盲测隔离红线**：下游 M4 代理严禁读取本仓库根目录历史归档文档及兄弟目录 `ops_memory/`，仅允许消费 `vault/`（经 `MCPVault`）、`m2_archive_mcp.py --blind-mode` 或 `output/` / `DataBus` 三份标准契约文件。
+* **微内核与商业洁净门禁**：`python scripts/check_v7_boundaries.py` 全绿（`core/`、`plugins/`、`apps/` 全部单文件 `<= 500` 行；`scripts/truemem_ui.py` 已从 11,151 行瘦身至 3,790 行，棘轮上限锁死 `3850`）；`tests/test_commercial_hygiene.py` 零硬编码、零私有域名、零禁用词。
+* **全量单测与回归台架**：`python -u -X utf8 -m unittest discover -s tests -p "test_*.py"` 全量 290+ 项单测通过，覆盖数据主权、10 项历史故障回归、32 项 MCP 工具权限/0 参校验、非相邻 CVV 脱敏与发版镜像自动刷新。
+* **真浏览器端到端验收**：`tests/e2e_browser_qa.py` 覆盖桌面端 + 390×844 移动端 5-Tab 零溢出与 `>=44px` 触控目标、任务大厅筛选即时刷新、无障碍焦点陷阱与 QA 沙箱零改动生产文件及 403 私传写入口锁定。
+* **盲测隔离红线**：下游诊断代理严禁读取非契约历史归档及 `ops_memory/`，仅允许消费脱敏后标准契约输出或经只读隔离入口检索。

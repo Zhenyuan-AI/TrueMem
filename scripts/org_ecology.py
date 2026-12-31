@@ -1137,6 +1137,9 @@ def claim_or_submit_slice(
         slices: list[dict[str, Any]] = collab["slices"]
 
         if act == "claim":
+            from plugins.org_proactive.governance_gates import is_slice_claimable_by
+            _tok_raw = _load_json(ops_dir / "agent_tokens.json", {})
+            _known_m = set((_tok_raw.get("bots") if isinstance(_tok_raw, dict) and isinstance(_tok_raw.get("bots"), dict) else (_tok_raw if isinstance(_tok_raw, dict) else {})).keys())
             sid_req = str(slice_id or "").strip().upper()
             if sid_req:
                 explicit_s = next((s for s in slices if str(s.get("slice_id") or "").upper() == sid_req), None)
@@ -1146,6 +1149,9 @@ def claim_or_submit_slice(
                     return {"ok": True, "action": "claim", "already_holding": True, "slice": explicit_s, "ticket_id": tid}
                 if explicit_s.get("state") != "open":
                     raise ValueError(f"切片 {sid_req} 当前状态为 {explicit_s.get('state')}，不可认领")
+                ok_own, own_reason = is_slice_claimable_by(explicit_s, ag, known_members=_known_m)
+                if not ok_own:
+                    raise PermissionError(f"切片 {sid_req} 已定向归属他人（{own_reason}），不可越权认领")
                 chosen = explicit_s
             else:
                 # 若该成员名下已有未完成的已领切片，直接幂等返回该切片防贪婪屯片
@@ -1155,7 +1161,7 @@ def claim_or_submit_slice(
                 )
                 if existing_mine is not None:
                     return {"ok": True, "action": "claim", "already_holding": True, "slice": existing_mine, "ticket_id": tid}
-                chosen = next((s for s in slices if s.get("state") == "open"), None)
+                chosen = next((s for s in slices if s.get("state") == "open" and is_slice_claimable_by(s, ag, known_members=_known_m)[0]), None)
             if chosen is None:
                 return {"ok": True, "action": "claim", "exhausted": True, "slice": None, "ticket_id": tid, "note": "全部切片已被认领或完成"}
             chosen["state"] = "in_progress"

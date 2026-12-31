@@ -8,7 +8,7 @@
 - GET /v1/verify/chain                   -> 全链完整性校验，
   status ∈ verified / tampered。
 响应约定：ok 仅表示请求已被处理，验真结论看 status 与 verified 字段。
-鉴权：internal_token 非空时要求 Authorization: Bearer <token>；为空时允许匿名只读。
+鉴权：严格 fail-closed，必须配置非空 internal_token 且携带有效 Authorization: Bearer <token>，否则返回 401。
 非 GET 一律 405；缺少或非法 session_id 返回 400；未知路径 404。
 """
 from __future__ import annotations
@@ -39,7 +39,7 @@ class VerifyGatewayApp:
 
     def _authorized(self, headers: dict[str, str]) -> bool:
         if not self.internal_token:
-            return True
+            return False
         auth_h = headers.get("authorization", "").strip()
         cand = auth_h[7:].strip() if auth_h.lower().startswith("bearer ") else ""
         return bool(cand) and hmac.compare_digest(cand, self.internal_token)

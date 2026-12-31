@@ -59,13 +59,14 @@ class TestO6VerifyHttp(unittest.TestCase):
                         ts="2026-12-27T20:01:00+08:00")
         (self.transcripts / "sess-001.txt").write_text(BOSS_TEXT, encoding="utf-8")
         (self.transcripts / "sess-002.txt").write_text("第二段对话", encoding="utf-8")
-        self.app = VerifyGatewayApp(self.ops)
+        self.app = VerifyGatewayApp(self.ops, internal_token="unit-test-token")
+        self._tok = "unit-test-token"
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
     def test_session_verified_and_no_content_leak(self) -> None:
-        status, head, body, raw = _call(self.app, "GET", "/v1/verify/session", "session_id=sess-001")
+        status, head, body, raw = _call(self.app, "GET", "/v1/verify/session", "session_id=sess-001", token=self._tok)
         self.assertEqual(status, 200)
         self.assertIn("application/json", head["content-type"])
         self.assertEqual(head["cache-control"], "no-store")
@@ -81,7 +82,7 @@ class TestO6VerifyHttp(unittest.TestCase):
 
     def test_session_tampered_negative(self) -> None:
         (self.transcripts / "sess-001.txt").write_text("老板：请把这段对话原样存证。", encoding="utf-8")
-        status, _, body, _ = _call(self.app, "GET", "/v1/verify/session", "session_id=sess-001")
+        status, _, body, _ = _call(self.app, "GET", "/v1/verify/session", "session_id=sess-001", token=self._tok)
         self.assertEqual(status, 200)
         self.assertEqual(body["status"], "tampered")
         self.assertFalse(body["verified"])
@@ -89,27 +90,27 @@ class TestO6VerifyHttp(unittest.TestCase):
         self.assertTrue(body["errors"])
 
     def test_session_unanchored_and_source_missing(self) -> None:
-        status, _, body, _ = _call(self.app, "GET", "/v1/verify/session", "session_id=sess-unknown")
+        status, _, body, _ = _call(self.app, "GET", "/v1/verify/session", "session_id=sess-unknown", token=self._tok)
         self.assertEqual(status, 200)
         self.assertEqual(body["status"], "unanchored")
         self.assertFalse(body["verified"])
         (self.transcripts / "sess-002.txt").unlink()
-        status2, _, body2, _ = _call(self.app, "GET", "/v1/verify/session", "session_id=sess-002")
+        status2, _, body2, _ = _call(self.app, "GET", "/v1/verify/session", "session_id=sess-002", token=self._tok)
         self.assertEqual(status2, 200)
         self.assertEqual(body2["status"], "source_missing")
         self.assertFalse(body2["verified"])
 
     def test_session_bad_or_missing_param(self) -> None:
-        status, _, body, _ = _call(self.app, "GET", "/v1/verify/session", "")
+        status, _, body, _ = _call(self.app, "GET", "/v1/verify/session", "", token=self._tok)
         self.assertEqual(status, 400)
         self.assertFalse(body["ok"])
-        status2, _, _, _ = _call(self.app, "GET", "/v1/verify/session", "session_id=..%2Fetc")
+        status2, _, _, _ = _call(self.app, "GET", "/v1/verify/session", "session_id=..%2Fetc", token=self._tok)
         self.assertEqual(status2, 400)
-        status3, _, _, _ = _call(self.app, "GET", "/v1/verify/session", "session_id=")
+        status3, _, _, _ = _call(self.app, "GET", "/v1/verify/session", "session_id=", token=self._tok)
         self.assertEqual(status3, 400)
 
     def test_chain_verified_then_tampered_then_corrupt(self) -> None:
-        status, _, body, _ = _call(self.app, "GET", "/v1/verify/chain")
+        status, _, body, _ = _call(self.app, "GET", "/v1/verify/chain", token=self._tok)
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"])
         self.assertEqual(body["status"], "verified")
@@ -121,14 +122,14 @@ class TestO6VerifyHttp(unittest.TestCase):
         chain = json.loads(chain_p.read_text(encoding="utf-8"))
         chain[1]["payload"]["content_sha256"] = "0" * 64
         chain_p.write_text(json.dumps(chain, ensure_ascii=False), encoding="utf-8")
-        status2, _, body2, _ = _call(self.app, "GET", "/v1/verify/chain")
+        status2, _, body2, _ = _call(self.app, "GET", "/v1/verify/chain", token=self._tok)
         self.assertEqual(status2, 200)
         self.assertTrue(body2["ok"])
         self.assertEqual(body2["status"], "tampered")
         self.assertFalse(body2["verified"])
         self.assertTrue(body2["errors"])
         chain_p.write_text("broken", encoding="utf-8")
-        status3, _, body3, _ = _call(self.app, "GET", "/v1/verify/chain")
+        status3, _, body3, _ = _call(self.app, "GET", "/v1/verify/chain", token=self._tok)
         self.assertEqual(status3, 200)
         self.assertEqual(body3["status"], "tampered")
         self.assertTrue(body3["errors"])
@@ -137,7 +138,7 @@ class TestO6VerifyHttp(unittest.TestCase):
         chain_p = resolve_chain_path(self.ops)
         before = chain_p.read_bytes()
         for method in ("POST", "PUT", "DELETE", "PATCH"):
-            status, head, body, _ = _call(self.app, method, "/v1/verify/session", "session_id=sess-001")
+            status, head, body, _ = _call(self.app, method, "/v1/verify/session", "session_id=sess-001", token=self._tok)
             self.assertEqual(status, 405, method)
             self.assertEqual(head.get("allow"), "GET")
             self.assertFalse(body["ok"])
@@ -147,14 +148,18 @@ class TestO6VerifyHttp(unittest.TestCase):
         chain_p = resolve_chain_path(self.ops)
         before = (chain_p.read_bytes(), chain_p.stat().st_mtime_ns,
                   sorted(p.name for p in self.transcripts.iterdir()))
-        _call(self.app, "GET", "/v1/verify/session", "session_id=sess-001")
-        _call(self.app, "GET", "/v1/verify/session", "session_id=sess-unknown")
-        _call(self.app, "GET", "/v1/verify/chain")
+        _call(self.app, "GET", "/v1/verify/session", "session_id=sess-001", token=self._tok)
+        _call(self.app, "GET", "/v1/verify/session", "session_id=sess-unknown", token=self._tok)
+        _call(self.app, "GET", "/v1/verify/chain", token=self._tok)
         after = (chain_p.read_bytes(), chain_p.stat().st_mtime_ns,
                  sorted(p.name for p in self.transcripts.iterdir()))
         self.assertEqual(before, after)
 
     def test_token_auth_when_configured(self) -> None:
+        empty_app = VerifyGatewayApp(self.ops)
+        s0, _, b0, _ = _call(empty_app, "GET", "/v1/verify/chain")
+        self.assertEqual(s0, 401)
+        self.assertFalse(b0["ok"])
         guarded = VerifyGatewayApp(self.ops, internal_token="local-test-token")
         s1, _, b1, _ = _call(guarded, "GET", "/v1/verify/chain")
         self.assertEqual(s1, 401)
@@ -166,10 +171,10 @@ class TestO6VerifyHttp(unittest.TestCase):
         self.assertEqual(b3["status"], "verified")
 
     def test_unknown_path_404_and_trailing_slash(self) -> None:
-        status, _, body, _ = _call(self.app, "GET", "/v1/verify/unknown")
+        status, _, body, _ = _call(self.app, "GET", "/v1/verify/unknown", token=self._tok)
         self.assertEqual(status, 404)
         self.assertFalse(body["ok"])
-        status2, _, body2, _ = _call(self.app, "GET", "/v1/verify/session/", "session_id=sess-002")
+        status2, _, body2, _ = _call(self.app, "GET", "/v1/verify/session/", "session_id=sess-002", token=self._tok)
         self.assertEqual(status2, 200)
         self.assertEqual(body2["status"], "verified")
 

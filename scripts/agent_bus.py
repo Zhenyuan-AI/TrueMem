@@ -677,11 +677,8 @@ def poll_bus_events(
 
     with _BUS_LOCK:
         store = _load_bus_store(ops_dir)
-        cur_seq = int(store.get("seq") or 0)
-        matched: list[dict[str, Any]] = []
+        cur_seq, filtered_count, matched = int(store.get("seq") or 0), 0, []
         for ev in store["events"]:
-            # v6.5.5 fix: expire stale queued/delivered recipient_states per recipient regardless of overall ev["state"]
-            # (fixes multi-recipient broadcast events stuck as delivered after one peer acked/replied).
             if _is_bus_event_expired(ev, now_ts, max_age_sec=86400.0):
                 rec_expired = False
                 for rs in (ev.get("recipient_states") or {}).values():
@@ -698,12 +695,15 @@ def poll_bus_events(
             # Boss sees boss-addressed & escalated events; Bots see events addressed to them (or 'all')
             rec = st_map.get(ag_norm) or st_map.get("all")
             if not rec:
+                filtered_count += 1
                 continue
             r_state = str(rec.get("state") or "queued")
             is_wake = bool(rec.get("triggers_wake", ev.get("triggers_wake", True)))
             if r_state in ("acked", "replied", "expired"):
+                filtered_count += 1
                 continue
             if (not include_non_wake) and (not is_wake):
+                filtered_count += 1
                 continue
 
             if mark_delivered and r_state == "queued":
@@ -732,6 +732,8 @@ def poll_bus_events(
                 raw_text=f"{raw_pl.get('topic') or ''} {raw_pl.get('message') or ''}",
             )
             origin_trust = str(ot_meta.get("origin_type") or "peer_statement")
+            r_rec = st_map.get(ag_norm) or rec
+            needs_reply = (str(ev.get("intent") or "") in WAKE_INTENTS) and not bool(r_rec.get("replied_at"))
             matched.append(
                 {
                     "seq": ev.get("seq"),
@@ -742,9 +744,10 @@ def poll_bus_events(
                     "origin_trust_meta": ot_meta,
                     "to": ev.get("to"),
                     "intent": ev.get("intent"),
+                    "needs_reply": needs_reply,
                     "hop": ev.get("hop"),
                     "max_hops": ev.get("max_hops"),
-                    "state": (st_map.get(ag_norm) or rec).get("state"),
+                    "state": r_rec.get("state"),
                     "payload": safe_pl,
                     "server_sig": ev.get("server_sig"),
                     "created_at": ev.get("created_at"),
@@ -756,14 +759,8 @@ def poll_bus_events(
         if changed:
             _save_bus_store(ops_dir, store)
 
-    return {
-        "ok": True,
-        "agent": agent,
-        "wake": len(matched) > 0,
-        "count": len(matched),
-        "cursor": cur_seq,
-        "triggers": matched,
-    }
+    awaiting_reply_cnt = sum(1 for m in matched if m.get("needs_reply"))
+    return {"ok": True, "agent": agent, "wake": len(matched) > 0, "count": len(matched), "awaiting_reply_count": awaiting_reply_cnt, "read_only_count": len(matched) - awaiting_reply_cnt, "filtered_count": filtered_count, "cursor": cur_seq, "triggers": matched}
 
 
 def ack_bus_event(

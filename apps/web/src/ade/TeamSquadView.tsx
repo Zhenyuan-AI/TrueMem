@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { apiPost, type AdeBotItem, type AdeTeamItem } from './adeApi'
+import { AdeNavIcon } from './AdeIcons'
 import { routePath } from './routesManifest'
 
 export function TeamSquadView({
@@ -140,10 +141,10 @@ export function TeamSquadView({
                     key={b.name}
                     type="button"
                     className={`ade-btn ${on ? 'primary' : ''}`}
-                    style={{ padding: '3px 9px' }}
+                    style={{ padding: '3px 9px', gap: 4 }}
                     onClick={() => toggleMember(b.name)}
                   >
-                    {on ? '✓ ' : '+ '}{b.displayName}
+                    {on ? <AdeNavIcon name="check" size={13} /> : '+ '}{b.displayName}
                   </button>
                 )
               })}

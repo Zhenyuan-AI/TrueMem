@@ -14,10 +14,43 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
+
+_TOOL_REF_RE = re.compile(
+    r"`((?:archive|bus|org|workspace|auth)_[a-z0-9_]+)`"
+)
+
+
+def validate_hot_rules_tool_refs(
+    hot_rules_text: str,
+    registered_tools: Iterable[str],
+    *,
+    retired_markers: tuple[str, ...] = ("已退役", "已废止", "未上线", "勿调用", "替代", "历史旧名"),
+) -> dict[str, Any]:
+    """Verify every active MCP tool reference in HOT_RULES.md exists in the live registered tool catalog.
+
+    Lines explicitly marking a tool name as retired/not-yet-shipped are ignored so migration notes stay valid.
+    """
+    reg = {str(t).strip() for t in registered_tools if str(t).strip()}
+    missing: list[dict[str, Any]] = []
+    checked: set[str] = set()
+    for lineno, line in enumerate(str(hot_rules_text or "").splitlines(), start=1):
+        if any(mk in line for mk in retired_markers):
+            continue
+        for m in _TOOL_REF_RE.finditer(line):
+            tname = m.group(1)
+            checked.add(tname)
+            if tname not in reg:
+                missing.append({"tool": tname, "line": lineno, "text": line.strip()[:140]})
+    return {
+        "ok": len(missing) == 0,
+        "checked_count": len(checked),
+        "missing": missing,
+    }
 
 _CST = timezone(timedelta(hours=8))
 

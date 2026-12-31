@@ -10,14 +10,14 @@ function normalize(pathname: string): string {
 
 export default function App() {
   const route = normalize(window.location.pathname)
-  if (route === '/ade') {
+  if (route === '/' || route === '/ade') {
     return (
-      <Suspense fallback={<p className="tm-muted">加载 TrueMem ADE…</p>}>
+      <Suspense fallback={<p className="tm-muted">加载 TrueMem 母仓…</p>}>
         <AdeShell />
       </Suspense>
     )
   }
-  if (route === '/' || route === '/console') {
+  if (route === '/console') {
     return (
       <Suspense fallback={<p className="tm-muted">加载 Orca 控制台…</p>}>
         <OrcaConsole />

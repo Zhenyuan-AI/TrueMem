@@ -124,10 +124,11 @@ class TestV613Bugfixes(unittest.TestCase):
                 tar_p,
                 {"version": "6.13.1", "sha256": "deadbeef", "repo": "org/repo", "test_dimensions": [{"id": "install_upgrade"}]},
             )
-            self.assertEqual(cnt, 3)
+            self.assertEqual(cnt, 4)
             mirror_dir = ws / "_public" / "代码仓" / "truemem"
             manifest = json.loads((mirror_dir / "_MANIFEST.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["mirrored_files"], 3)
+            self.assertEqual(manifest["mirrored_files"], 4)
+            self.assertIn("_LATEST_RELEASE.json", manifest["files"])
             self.assertIn(".env.example", manifest["files"])
             self.assertIn("apps/web/src/ade/CommsView.tsx", manifest["files"])
             self.assertNotIn(".env", manifest["files"])

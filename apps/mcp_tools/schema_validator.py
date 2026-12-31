@@ -62,7 +62,7 @@ def validate_tool_args(tool_name: str, args: Any, tools: list[dict[str, Any]]) -
     props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
     required = schema.get("required") if isinstance(schema.get("required"), list) else []
 
-    if props and schema.get("additionalProperties") is not True:
+    if schema.get("additionalProperties") is not True:
         unknown = sorted(k for k in args.keys() if k not in props)
         if unknown:
             return f"unknown parameter(s) for {tool_name}: {', '.join(unknown)}"

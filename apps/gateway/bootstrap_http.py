@@ -62,7 +62,7 @@ class BootstrapGatewayApp:
 
     def _authorized(self, headers: dict[str, str]) -> bool:
         if not self.internal_token:
-            return True
+            return False
         auth_h = headers.get("authorization", "").strip()
         cand = auth_h[7:].strip() if auth_h.lower().startswith("bearer ") else ""
         return bool(cand) and hmac.compare_digest(cand, self.internal_token)
@@ -107,7 +107,7 @@ class BootstrapGatewayApp:
             await self._send_json(send, 405, {"ok": False, "error": "method not allowed"})
             return
 
-        role = headers.get("x-truemem-role", "owner").strip().lower()
+        role = headers.get("x-truemem-role", "").strip().lower() or "worker"
         qs_raw = bytes(scope.get("query_string") or b"").decode("utf-8", errors="replace")
         qs = parse_qs(qs_raw)
         inm = headers.get("if-none-match", "").strip()
@@ -123,7 +123,11 @@ class BootstrapGatewayApp:
             t_state = _str_param(qs, "ticket_state", "active")
             tickets_page = query_tickets_page(self.ops_dir, state=t_state, limit=t_lim)
             personas_page = query_personas_page(self.ops_dir, limit=p_lim)
-            alumni_page = query_alumni_page(self.ops_dir, limit=20)
+            alumni_summary = (
+                {"total": 0, "items": [], "restricted": True}
+                if role != "owner"
+                else (lambda ap: {"total": ap["total"], "items": ap["items"]})(query_alumni_page(self.ops_dir, limit=20))
+            )
             rings_summary = query_rings_summary(self.ops_dir)
             depts = list_departments(self.ops_dir)
             sentinel = get_sentinel_health(self.ops_dir)
@@ -144,7 +148,7 @@ class BootstrapGatewayApp:
                 "departments": depts.get("departments") if isinstance(depts, dict) else [],
                 "tickets_page": tickets_page,
                 "personas_page": personas_page,
-                "alumni_summary": {"total": alumni_page["total"], "items": alumni_page["items"]},
+                "alumni_summary": alumni_summary,
                 "rings_summary": rings_summary,
                 "personal_transfer_count": transfers_count,
                 "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
@@ -178,6 +182,9 @@ class BootstrapGatewayApp:
             return
 
         if path == "/v1/alumni/page":
+            if role != "owner":
+                await self._send_json(send, 403, {"ok": False, "error": "owner-only alumni archive access"})
+                return
             res = query_alumni_page(
                 self.ops_dir,
                 q=_str_param(qs, "q"),

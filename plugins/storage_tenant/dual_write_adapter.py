@@ -15,6 +15,7 @@ never overwritten.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -22,6 +23,13 @@ import sqlite3
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional
+
+from plugins.storage_tenant.schema import (
+    SCHEMA_FLAVOR_DUAL_WRITE,
+    SchemaMismatchError,
+    assert_o1_schema_flavor,
+    record_o1_schema_flavor,
+)
 
 SWITCH_ENV = "TRUEMEM_SQLITE_DUAL_WRITE"
 PATH_ENV = "TRUEMEM_SQLITE_PATH"
@@ -118,10 +126,16 @@ class DualWriteAdapter:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._path(), timeout=30, isolation_level=None)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("PRAGMA busy_timeout=5000")
-        conn.executescript(_SCHEMA)
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA busy_timeout=5000")
+            assert_o1_schema_flavor(conn, SCHEMA_FLAVOR_DUAL_WRITE)
+            conn.executescript(_SCHEMA)
+            record_o1_schema_flavor(conn, SCHEMA_FLAVOR_DUAL_WRITE)
+        except Exception:
+            conn.close()
+            raise
         return conn
 
     # -- tenant ownership guard ----------------------------------------
@@ -165,7 +179,7 @@ class DualWriteAdapter:
                 return self._conflict(owner, "json")
             self.json_writer("tickets", record)
             return DualWriteResult(True, False, detail="switch off: JSON only")
-        with self._lock, self._connect() as conn:
+        with self._lock, contextlib.closing(self._connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
                 owner = self._sqlite_foreign_owner(conn, record["ticket_id"], record["tenant_id"])
@@ -201,7 +215,7 @@ class DualWriteAdapter:
         if not self.active:
             return DualWriteResult(True, False, detail="switch off: JSON only")
         payload = record.get("payload", {})
-        with self._lock, self._connect() as conn:
+        with self._lock, contextlib.closing(self._connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute(
                 "INSERT OR IGNORE INTO bus_events"
@@ -229,7 +243,7 @@ class DualWriteAdapter:
         if not self.active:
             self.json_writer("usage_ledger", record)
             return DualWriteResult(True, False, detail="switch off: JSON only")
-        with self._lock, self._connect() as conn:
+        with self._lock, contextlib.closing(self._connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             seen = conn.execute(
                 "SELECT entry_id FROM usage_ledger WHERE tenant_id=? AND idem_key=?",
@@ -265,7 +279,7 @@ class DualWriteAdapter:
         """Return mismatch descriptions; empty list means consistent."""
         if not self.active:
             return ["switch off: sqlite not compared"]
-        with self._connect() as conn:
+        with contextlib.closing(self._connect()) as conn:
             row = conn.execute("SELECT * FROM tickets WHERE ticket_id=?",
                                (json_record.get("ticket_id"),)).fetchone()
         if row is None:

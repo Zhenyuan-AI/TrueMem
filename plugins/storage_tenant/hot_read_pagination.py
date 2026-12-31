@@ -345,43 +345,33 @@ def query_personas_page(
 
 
 def query_alumni_page(ops_dir: Path, *, q: str = "", limit: int = 20, cursor: str = "") -> dict[str, Any]:
-    """Return cursor-paginated offboarded alumni dossiers."""
+    """Return cursor-paginated offboarded alumni dossiers (supports list & dict alumni_archive.json)."""
     raw = _load_json(Path(ops_dir) / "alumni_archive.json", {})
-    ent_map = raw.get("alumni") if isinstance(raw, dict) and isinstance(raw.get("alumni"), dict) else (raw if isinstance(raw, dict) else {})
-    q_low = str(q or "").strip().lower()
-    lim = max(1, min(int(limit or 20), 100))
-    offset = decode_cursor(cursor)
+    raw_al = raw.get("alumni") if isinstance(raw, dict) else None
+    if isinstance(raw_al, list):
+        pairs = [(str(r.get("handle") or r.get("id") or "").strip(), r) for r in raw_al if isinstance(r, dict) and str(r.get("handle") or r.get("id") or "").strip()]
+    elif isinstance(raw_al, dict):
+        pairs = [(str(k), v) for k, v in raw_al.items() if isinstance(v, dict)]
+    else:
+        pairs = [(str(k), v) for k, v in (raw.items() if isinstance(raw, dict) else []) if isinstance(v, dict)]
+    q_low, lim, offset = str(q or "").strip().lower(), max(1, min(int(limit or 20), 100)), decode_cursor(cursor)
     rows: list[dict[str, Any]] = []
-    for h, rec in ent_map.items():
-        if not isinstance(rec, dict):
-            continue
+    for h, rec in pairs:
         bio = str((rec.get("persona") or {}).get("bio") if isinstance(rec.get("persona"), dict) else rec.get("bio") or "")
         dept = str((rec.get("meta") or {}).get("department") if isinstance(rec.get("meta"), dict) else rec.get("department") or "")
         if q_low and q_low not in f"{h} {dept} {bio}".lower():
             continue
-        merit = rec.get("merit") if isinstance(rec.get("merit"), dict) else {}
+        merit = rec.get("merit") if isinstance(rec.get("merit"), dict) else (rec.get("merit_ledger") if isinstance(rec.get("merit_ledger"), dict) else {})
         rows.append({
-            "handle": h,
-            "department": dept or "历史编组",
-            "archived_at": str(rec.get("archived_at") or ""),
-            "done_count": int(merit.get("done", 0) or 0),
-            "review_count": int(merit.get("reviews", 0) or 0),
-            "credit_score": int(merit.get("credit", 0) or 0),
-            "bio": bio[:500],
-            "workspace_path": str(rec.get("workspace_path") or f"workspaces/{h}"),
+            "handle": h, "department": dept or "历史编组", "archived_at": str(rec.get("archived_at") or ""),
+            "done_count": int(merit.get("done", merit.get("done_tickets", 0)) or 0),
+            "review_count": int(merit.get("reviews", merit.get("reviewed_tickets", 0)) or 0),
+            "credit_score": int(merit.get("credit", merit.get("merit_score", 0)) or 0),
+            "bio": bio[:500], "workspace_path": str(rec.get("workspace_path") or f"workspaces/{h}"),
         })
     rows.sort(key=lambda x: (-x["credit_score"], x["handle"]))
-    page = rows[offset : offset + lim]
-    has_more = (offset + lim) < len(rows)
-    return {
-        "ok": True,
-        "items": page,
-        "total": len(rows),
-        "limit": lim,
-        "offset": offset,
-        "has_more": has_more,
-        "next_cursor": encode_cursor(offset + lim) if has_more else "",
-    }
+    page, has_more = rows[offset : offset + lim], (offset + lim) < len(rows)
+    return {"ok": True, "items": page, "total": len(rows), "limit": lim, "offset": offset, "has_more": has_more, "next_cursor": encode_cursor(offset + lim) if has_more else ""}
 
 
 def query_bus_page(

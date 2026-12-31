@@ -698,7 +698,8 @@ class TestMcpHttpServer(unittest.TestCase):
         # 3. OAuth 2.1 PKCE authorize + token exchange (wrong verifier MUST fail, right verifier issues real MCP token)
         verifier = "test_pkce_verifier_string_with_sufficient_entropy_123456"
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
-        st_az, az = self._req(
+        # P0-5 security guard: OAuth consent MUST reject long-lived master TOKEN and require one-time pairing/approval code
+        st_reject, _ = self._req(
             "POST",
             "/oauth/authorize",
             body={
@@ -712,6 +713,25 @@ class TestMcpHttpServer(unittest.TestCase):
                 "tier": "executor",
                 "scopes": ["memory:read", "memory:write", "ticket:access"],
                 "boss_secret": mhttp.TOKEN,
+            },
+        )
+        self.assertEqual(st_reject, 403)
+        pair_code = "pair_once_998877"
+        (mhttp.OPS / "pair.json").write_text(json.dumps([{"agent": "boss", "code": pair_code, "exp": __import__("time").time() + 600}]), encoding="utf-8")
+        st_az, az = self._req(
+            "POST",
+            "/oauth/authorize",
+            body={
+                "client_id": cid,
+                "redirect_uri": "https://client.example/cb",
+                "state": "xyz99",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "agent_name": "oauth-bot",
+                "department": "qa",
+                "tier": "executor",
+                "scopes": ["memory:read", "memory:write", "ticket:access"],
+                "boss_secret": pair_code,
             },
         )
         self.assertEqual(st_az, 200)

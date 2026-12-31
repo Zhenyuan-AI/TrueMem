@@ -111,9 +111,11 @@ class TestV610AgentBusAndDrop(unittest.TestCase):
                     return r.status, r.read().decode("utf-8")
 
             try:
-                # 1. MCP tools count == 29 and includes bus_send/bus_poll/bus_ack + org_* + auth_owner_challenge
+                # 1. MCP tools count == 32 (29 core/collab + 3 governance daily_reports/heartbeats)
                 tool_names = [t["name"] for t in mhttp.TOOLS]
-                self.assertEqual(len(tool_names), 29)
+                self.assertEqual(len(tool_names), 32)
+                for tn in ("archive_submit_daily_report", "archive_query_daily_reports", "archive_get_team_heartbeats"):
+                    self.assertIn(tn, tool_names)
                 self.assertIn("archive_get_qa_login_link", tool_names)
                 self.assertIn("auth_owner_challenge", tool_names)
                 for tn in ("bus_send", "bus_poll", "bus_ack", "org_get_ecology", "org_update_persona", "org_propose_or_vote", "org_manage_collab"):

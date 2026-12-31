@@ -132,7 +132,11 @@ class TestV673OnboardingAndContracts(unittest.TestCase):
         self.assertEqual(mhttp._clip_ellipsis("短文本", 20), "短文本")
 
     def test_ui_has_four_field_mcp_copy_labels(self) -> None:
-        ui_src = (ROOT / "scripts" / "truemem_ui.py").read_text(encoding="utf-8")
+        ui_src = (
+            (ROOT / "scripts" / "truemem_ui.py").read_text(encoding="utf-8")
+            + "\n"
+            + (ROOT / "apps" / "web" / "public" / "legacy_ui.html").read_text(encoding="utf-8")
+        )
         for label in ("MCP 名称", "MCP 地址", "Header 名称", "Header 值", "header_val", "header_name", "mcp_name"):
             self.assertIn(label, ui_src, f"UI missing {label}")
 

@@ -1,0 +1,63 @@
+# ==============================================================================
+# TrueMem · 真忆母仓 (MyLifeOS M2 & M3-Vault) 严格两层隔离规则
+# 原则：Git 仅追踪 100% 零硬编码的通用引擎、单测与契约文档；
+#      一切个人聊天原件、数据库、Obsidian 记忆库、运维记忆、契约产出与同级子仓全部物理隔离！
+# ==============================================================================
+
+# 1. 密钥、凭证与环境配置
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+GEMINI.md
+
+# 2. 运行缓存、日志与临时文件
+__pycache__/
+scripts/__pycache__/
+tests/__pycache__/
+*.py[cod]
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+node_modules/
+apps/web/dist/
+scratch/
+releases_dist/
+releases_dist_local/
+
+# 3. 所有个人私有数据与本地运行产出（严禁入库！）
+inbox/
+knowledge/
+vault/
+ops_memory/
+workspaces/
+output/
+reports/
+docs/
+
+# 4. 同级独立子仓库与站点目录（各自独立维护版本）
+bot-mylifeos-tg/
+site-forge/
+site-mylifeos/
+site-zhenyuan/
+
+# 5. 历史个人旧档案与旧版个人脚本（盲测隔离区，严禁入库）
+_legacy_archive/
+legacy_personal/
+00_CEO_RULES.md
+01_PROFILE.md
+02_PROJECTS_MAP.md
+03_ASSETS_INDEX.md
+04_OPEN_LOOPS.md
+05_DECISION_LOG.md
+06_ECOSYSTEM_BLUEPRINT.md
+cognition-graph.html
+opc-dashboard.html
+打开认知图谱.bat
+scripts/AUTOMATIONS_READY.md
+scripts/build_cognition_graph.py
+scripts/ingest_history.py
+scripts/notify.py
+scripts/serve_graph.py

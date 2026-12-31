@@ -59,6 +59,7 @@ def build_ops_digest(ops_dir: Path, *, max_tickets: int = 25, max_bus: int = 12)
                 t for t in (items or [])
                 if isinstance(t, dict) and t.get("state") in ("open", "in_progress", "review", "blocked")
             ]
+            active.sort(key=lambda t: str(t.get("updated_at") or t.get("created_at") or ""), reverse=True)
             lines.append(f"\n[Active Tickets: {len(active)}]")
             for t in active[:max_tickets]:
                 tid = str(t.get("id") or "")
@@ -69,8 +70,24 @@ def build_ops_digest(ops_dir: Path, *, max_tickets: int = 25, max_bus: int = 12)
         except Exception:
             pass
 
+    bus_json = ops_dir / "agent_bus_events.json"
     bus_path = ops_dir / "bus_events.jsonl"
-    if bus_path.is_file():
+    if bus_json.is_file():
+        try:
+            braw = json.loads(bus_json.read_text(encoding="utf-8", errors="replace"))
+            evts = braw.get("events", []) if isinstance(braw, dict) else (braw if isinstance(braw, list) else [])
+            tail_ev = [e for e in evts if isinstance(e, dict)][-max_bus:]
+            lines.append(f"\n[Recent Signed Bus Events: {len(tail_ev)}]")
+            for ev in tail_ev:
+                sender = str(ev.get("from") or ev.get("sender") or "")
+                pay = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+                topic = str(pay.get("topic") or ev.get("topic") or "")[:80]
+                msg = str(pay.get("message") or ev.get("message") or "").replace("\n", " ")[:120]
+                ts = str(ev.get("created_at") or ev.get("ts") or "")[:16]
+                lines.append(f"- [{ts}] {sender}: {topic or msg}")
+        except Exception:
+            pass
+    elif bus_path.is_file():
         try:
             tail = bus_path.read_text(encoding="utf-8", errors="replace").splitlines()[-max_bus:]
             lines.append(f"\n[Recent Bus Topics: {len(tail)}]")
@@ -207,6 +224,7 @@ def run_dream_pulse(
     )
 
     bus_id = ""
+    bus_err = ""
     if publish_bus:
         scripts_dir = ops_dir.parent / "scripts"
         if str(scripts_dir) not in sys.path:
@@ -222,10 +240,12 @@ def run_dream_pulse(
                 intent="notify",
                 message=f"（由 Colab {used_gpu} 显卡 + `{used_model}` 定时自动做梦产出，归档：`dream_l4_insights/{out_file.name}`）\n\n{dream_text}",
             )
-            bus_id = str(ev.get("id") or "")
-        except Exception:
-            pass
+            ev_obj = ev.get("event") if isinstance(ev, dict) and isinstance(ev.get("event"), dict) else (ev if isinstance(ev, dict) else {})
+            bus_id = str(ev_obj.get("event_id") or ev_obj.get("id") or "")
+        except Exception as exc:
+            bus_err = f"{type(exc).__name__}: {exc}"
 
+    card_id = _enqueue_dream_card(ops_dir, ts_label=ts_label, gpu=used_gpu, model=used_model, out_file=out_file.name, dream_text=dream_text, bus_id=bus_id)
     bal_after = check_colab_balance(colab_bin)
     return {
         "ok": True,
@@ -235,7 +255,34 @@ def run_dream_pulse(
         "balance_after": bal_after,
         "saved_file": str(out_file),
         "bus_event_id": bus_id,
+        "bus_error": bus_err,
+        "proactive_card_id": card_id,
     }
+
+
+def _enqueue_dream_card(ops_dir: Path, *, ts_label: str, gpu: str, model: str, out_file: str, dream_text: str, bus_id: str) -> str:
+    """Append a concise pending morning delivery card so Dream Pulse outputs enter the UI/ticket loop."""
+    cp = ops_dir / "proactive_cards.json"
+    try:
+        raw = json.loads(cp.read_text(encoding="utf-8")) if cp.is_file() else {"cards": []}
+    except Exception:
+        raw = {"cards": []}
+    cards = raw.get("cards") if isinstance(raw, dict) and isinstance(raw.get("cards"), list) else (raw if isinstance(raw, list) else [])
+    cid = f"dream_pulse_{ts_label}"
+    summary_line = re.sub(r"\s+", " ", dream_text).strip()[:280]
+    card = {
+        "id": cid,
+        "title": f"[{gpu} 做梦自省 · {ts_label}] {model}",
+        "summary": f"{summary_line}（归档：dream_l4_insights/{out_file}；bus={bus_id or 'none'}）",
+        "kind": "dream_pulse",
+        "status": "pending",
+        "created_at": _now_cst().strftime("%Y-%m-%d %H:%M:%S +08:00"),
+    }
+    cards = [c for c in cards if not (isinstance(c, dict) and c.get("id") == cid)]
+    cards.insert(0, card)
+    payload = {"cards": cards[:120], "updated_at": card["created_at"]}
+    cp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return cid
 
 
 def main(argv: list[str] | None = None) -> int:

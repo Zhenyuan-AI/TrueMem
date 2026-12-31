@@ -127,7 +127,9 @@ class TestTrueMemUI(unittest.TestCase):
             try:
                 base = f"http://127.0.0.1:{port}"
                 html = urllib.request.urlopen(f"{base}/").read().decode("utf-8")
-                self.assertIn("TrueMem · 真忆母仓", html)
+                self.assertIn("TrueMem", html)
+                legacy_html = urllib.request.urlopen(f"{base}/legacy").read().decode("utf-8")
+                self.assertIn("TrueMem · 真忆母仓", legacy_html)
 
                 ov = json.loads(urllib.request.urlopen(f"{base}/api/overview").read().decode("utf-8"))
                 self.assertEqual(ov["stats"]["sessions"], 4)
@@ -232,7 +234,7 @@ class TestTrueMemUI(unittest.TestCase):
             t.start()
             try:
                 base = f"http://127.0.0.1:{port}"
-                html = urllib.request.urlopen(f"{base}/").read().decode("utf-8")
+                html = urllib.request.urlopen(f"{base}/legacy").read().decode("utf-8")
                 self.assertIn("view-bots", html)
                 self.assertIn("mobile-bottom-nav", html)
                 self.assertIn("auditLogWrap", html)

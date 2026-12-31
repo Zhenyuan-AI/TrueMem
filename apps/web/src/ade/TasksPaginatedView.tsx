@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiGet, apiPost, normalizeCards, normalizePrs, type AdeCardItem, type AdePrItem } from './adeApi'
+import { AdeDialog } from './AdeDialog'
+import { ConfirmActionDialog, type PendingConfirmAction } from './ConfirmActionDialog'
 import { routePath } from './routesManifest'
 
 export interface PaginatedTicketRow {
@@ -56,6 +58,10 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
   const [errMsg, setErrMsg] = useState('')
   const [notice, setNotice] = useState('')
   const [hydrated, setHydrated] = useState(Boolean(initialPage))
+  const skipFirstActiveFetchRef = useRef(Boolean(initialPage))
+  const reqSeqRef = useRef(0)
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null)
+  const [confirmBusy, setConfirmBusy] = useState(false)
 
   useEffect(() => {
     if (initialPage && !hydrated) {
@@ -66,17 +72,25 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
       setHasMore(Boolean(initialPage.has_more))
       setMetaText(initialPage.source ? `${initialPage.source} · ${initialPage.latency_ms ?? 0}ms` : '')
       setHydrated(true)
+      skipFirstActiveFetchRef.current = true
     }
   }, [initialPage, hydrated])
 
   async function fetchTickets(reset = true, nextCur = '', stVal = stateFilter, qVal = q) {
+    const seq = ++reqSeqRef.current
     setLoading(true)
     setErrMsg('')
+    if (reset) {
+      setTickets([])
+      setHasMore(false)
+      setCursor('')
+    }
     try {
       const d = await apiGet<TicketsPagePayload>(
         routePath('tickets_page', { state: stVal, q: qVal.trim(), limit: '50', cursor: reset ? '' : nextCur }),
         3_000,
       )
+      if (seq !== reqSeqRef.current) return
       const list = Array.isArray(d?.items) ? d.items : []
       setTickets((prev) => (reset ? list : [...prev, ...list]))
       setTotalMatched(Number(d?.total_matched || 0))
@@ -85,16 +99,21 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
       setHasMore(Boolean(d?.has_more))
       setMetaText(d?.source ? `${d.source} · ${d.latency_ms ?? 0}ms` : '')
     } catch (e) {
+      if (seq !== reqSeqRef.current) return
       setErrMsg(`加载工单失败：${e instanceof Error ? e.message : e}`)
     } finally {
-      setLoading(false)
+      if (seq === reqSeqRef.current) setLoading(false)
     }
   }
 
   useEffect(() => {
     if (tab === 'tickets') {
-      if (hydrated && stateFilter === 'active' && !q.trim() && tickets.length > 0) return
-      void fetchTickets(true, '')
+      if (skipFirstActiveFetchRef.current && stateFilter === 'active' && !q.trim()) {
+        skipFirstActiveFetchRef.current = false
+        return
+      }
+      skipFirstActiveFetchRef.current = false
+      void fetchTickets(true, '', stateFilter, q)
     } else if (tab === 'pr') {
       setLoading(true)
       apiGet(routePath('pr_list'))
@@ -238,8 +257,32 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
                 <div style={{ fontWeight: 600 }}>{c.title}</div>
                 {c.summary && <div className="ade-muted">{c.summary}</div>}
                 <div className="ade-action-bar" style={{ justifyContent: 'flex-end' }}>
-                  <button className="ade-btn" onClick={() => handleCardAction(c.id, 'dismiss')}>暂缓</button>
-                  <button className="ade-btn primary" onClick={() => handleCardAction(c.id, 'approve')}>批准</button>
+                  <button
+                    className="ade-btn"
+                    onClick={() =>
+                      setPendingConfirm({
+                        title: '确认暂缓事项',
+                        message: `确定暂缓待确认事项「${c.title}」吗？`,
+                        confirmLabel: '确认暂缓',
+                        run: () => handleCardAction(c.id, 'dismiss'),
+                      })
+                    }
+                  >
+                    暂缓
+                  </button>
+                  <button
+                    className="ade-btn primary"
+                    onClick={() =>
+                      setPendingConfirm({
+                        title: '确认批准事项',
+                        message: `确定批准执行事项「${c.title}」吗？`,
+                        confirmLabel: '确认批准',
+                        run: () => handleCardAction(c.id, 'approve'),
+                      })
+                    }
+                  >
+                    批准
+                  </button>
                 </div>
               </div>
             ))}
@@ -247,13 +290,9 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
         )}
       </div>
 
-      {selected && (
-        <div className="ade-dialog-backdrop" onClick={() => setSelected(null)}>
-          <div className="ade-dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="ade-stage-row">
-              <strong>{selected.id}</strong>
-              <button className="ade-icon-btn" onClick={() => setSelected(null)}>✕</button>
-            </div>
+      <AdeDialog open={Boolean(selected)} title={selected?.id || ''} onClose={() => setSelected(null)}>
+        {selected && (
+          <>
             <div style={{ fontWeight: 600, fontSize: 14 }}>{selected.title}</div>
             <div className="ade-muted">
               状态：{selected.state} · 负责：{selected.to || '公共池'} · 验收：{selected.reviewer || '-'}
@@ -262,11 +301,33 @@ export function TasksPaginatedView({ initialPage }: { initialPage?: TicketsPageP
             {selected.result && <div className="ade-notice">回执：{selected.result}</div>}
             <div className="ade-action-bar" style={{ justifyContent: 'flex-end' }}>
               <button className="ade-btn" onClick={() => handleTicketAction(selected.id, 'claim')}>认领</button>
-              <button className="ade-btn primary" onClick={() => handleTicketAction(selected.id, 'approve')}>批准完结</button>
+              <button
+                className="ade-btn primary"
+                onClick={() =>
+                  setPendingConfirm({
+                    title: '确认批准完结工单',
+                    message: `确定将工单 ${selected.id}（${selected.title}）批准完结吗？`,
+                    confirmLabel: '确认批准完结',
+                    run: () => handleTicketAction(selected.id, 'approve'),
+                  })
+                }
+              >
+                批准完结
+              </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AdeDialog>
+      <ConfirmActionDialog
+        pending={pendingConfirm}
+        busy={confirmBusy}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={async () => {
+          if (!pendingConfirm) return
+          setConfirmBusy(true)
+          try { await pendingConfirm.run() } finally { setConfirmBusy(false); setPendingConfirm(null) }
+        }}
+      />
     </>
   )
 }

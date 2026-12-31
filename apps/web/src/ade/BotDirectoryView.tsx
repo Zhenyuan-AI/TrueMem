@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { apiPost, type AdeBotItem, type AdeTeamItem } from './adeApi'
+import { AdeNavIcon } from './AdeIcons'
 import { routePath } from './routesManifest'
 
 const DEPT_PRESETS = [
@@ -264,11 +265,11 @@ export function BotDirectoryView({
                           {b.displayName}{' '}
                           <button
                             className="ade-icon-btn"
-                            style={{ padding: '1px 5px', fontSize: 11 }}
+                            style={{ padding: '1px 5px', fontSize: 11, gap: 3 }}
                             title="原地修改显示名（底层钥匙不断连，自动发同步单）"
                             onClick={() => { setEditingBot(b.name); setRenameVal(b.displayName) }}
                           >
-                            ✎ 改名
+                            <AdeNavIcon name="edit" size={12} /> 改名
                           </button>
                         </div>
                         {b.displayName !== b.name && (
@@ -292,8 +293,8 @@ export function BotDirectoryView({
                   </span>
                 </td>
                 <td>
-                  <button className="ade-btn" style={{ padding: '3px 10px' }} onClick={() => onSelectBot(b.name)}>
-                    工作台 / 子仓 →
+                  <button className="ade-btn" style={{ padding: '3px 10px', gap: 4 }} onClick={() => onSelectBot(b.name)}>
+                    工作台 / 子仓 <AdeNavIcon name="arrowRight" size={13} />
                   </button>
                 </td>
               </tr>

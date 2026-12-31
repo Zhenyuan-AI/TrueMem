@@ -7,7 +7,6 @@ export const ADE_ROUTES = {
   personas_page: { method: 'GET', path: '/v1/personas/page', section: 'bots' },
   alumni_page: { method: 'GET', path: '/v1/alumni/page', section: 'bots' },
   alumni_export: { method: 'GET', path: '/v1/alumni/export', section: 'bots' },
-  bus_page: { method: 'GET', path: '/v1/bus/page', section: 'comms' },
   departments_list: { method: 'GET', path: '/v1/departments', section: 'bots' },
   departments_save: { method: 'POST', path: '/v1/departments', section: 'bots' },
   transfer_list: { method: 'GET', path: '/v1/personal-transfer', section: 'comms' },
@@ -15,7 +14,6 @@ export const ADE_ROUTES = {
   transfer_delete: { method: 'POST', path: '/v1/personal-transfer/delete', section: 'comms' },
   transfer_clear: { method: 'POST', path: '/v1/personal-transfer/clear', section: 'comms' },
   transfer_file: { method: 'GET', path: '/v1/personal-transfer/file', section: 'comms' },
-  relay_send: { method: 'POST', path: '/api/v1/relay', section: 'comms' },
   search: { method: 'GET', path: '/api/search', section: 'search' },
   pr_list: { method: 'GET', path: '/api/pr/list', section: 'tasks' },
   tasks_dashboard: { method: 'GET', path: '/api/tasks/dashboard', section: 'tasks' },
@@ -45,7 +43,9 @@ export const ADE_ROUTES = {
   export_zip: { method: 'GET', path: '/api/export', section: 'memory' },
   connectors_detect: { method: 'GET', path: '/api/connectors/detect', section: 'memory' },
   auth_status: { method: 'GET', path: '/api/auth/status', section: 'settings' },
+  auth_logout: { method: 'POST', path: '/api/auth/logout', section: 'settings' },
   cloud_sync_status: { method: 'GET', path: '/api/cloud_sync/status', section: 'settings' },
+  releases_list: { method: 'GET', path: '/v1/releases', section: 'settings' },
 } as const
 
 export type AdeRouteId = keyof typeof ADE_ROUTES

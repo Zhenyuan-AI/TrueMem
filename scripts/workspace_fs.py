@@ -32,7 +32,7 @@ _GRANT_LOCK = threading.Lock()
 _INGEST_LOCK = threading.Lock()
 
 MAX_WRITE_BYTES = 2 * 1024 * 1024  # 单文件上限 2MB
-TABLE_EXTENSIONS = {".csv", ".tsv", ".md", ".markdown", ".json"}
+TABLE_EXTENSIONS = {".csv", ".tsv"}
 TEXT_EXTENSIONS = {
     ".md", ".markdown", ".txt", ".csv", ".tsv", ".json", ".jsonl",
     ".yaml", ".yml", ".toml", ".ini", ".log", ".html", ".htm", ".xml", ".py", ".js", ".ts", ".sql",
@@ -206,11 +206,11 @@ def _folder_covers(granted_folder: str, rel_path: str) -> bool:
 
 
 _SAFE_DOT = {".env.example", ".gitignore", ".editorconfig", ".assetsignore", ".release_receipt.json"}
-
+_SAFE_DOT_DIRS = {".github"}
 
 def _is_private_rel_path(rel_path: str) -> bool:
     parts = [p.strip().lower() for p in str(rel_path or "").replace("\\", "/").strip("/").split("/") if p.strip()]
-    return any(p in ("private_only", "_private") or (p.startswith(".") and not (i == len(parts) - 1 and p in _SAFE_DOT)) for i, p in enumerate(parts))
+    return any(p in ("private_only", "_private") or (p.startswith(".") and p not in _SAFE_DOT_DIRS and not (i == len(parts) - 1 and p in _SAFE_DOT)) for i, p in enumerate(parts))
 
 
 OWNER_ROLES = {"owner", "boss", "master"}
@@ -338,7 +338,7 @@ def evaluate_workspace_access(ops_dir: Path, viewer: str) -> dict[str, Any]:
     """权限单一事实源（SSOT）：统一输出有效读取边界、授权子仓集合与标准化 grants 列表，消除展示与实际执行双口径。"""
     ag = str(viewer or "").strip().lower()
     explicit_in = [
-        dict(g)
+        {**dict(g), "direction": "inbound"}
         for g in load_folder_grants(ops_dir)
         if str(g.get("grantee", "")).strip().lower() == ag
     ]
@@ -351,21 +351,13 @@ def evaluate_workspace_access(ops_dir: Path, viewer: str) -> dict[str, Any]:
             "authorized_workspaces": ["*"],
             "effective_read_scope": "owner_full_access",
             "effective_grants": [
-                {
-                    "id": "POLICY-OWNER-ALL",
-                    "owner": "*",
-                    "folder": "*",
-                    "grantee": ag or "owner",
-                    "mode": "write",
-                    "source": "owner_role",
-                },
+                {"id": "POLICY-OWNER-ALL", "owner": "*", "folder": "*", "grantee": ag or "owner", "mode": "write", "source": "owner_role", "direction": "inbound"},
                 *explicit_in,
             ],
         }
     all_meta = load_merged_member_meta(ops_dir)
     ent = all_meta.get(ag)
     if ent is None:
-        # 尚未写入 member_meta 的兼容白名单成员
         return {
             "viewer": ag,
             "is_owner": False,
@@ -374,15 +366,7 @@ def evaluate_workspace_access(ops_dir: Path, viewer: str) -> dict[str, Any]:
             "authorized_workspaces": ["*"],
             "effective_read_scope": "all_public_workspaces_except_private_only",
             "effective_grants": [
-                {
-                    "id": "POLICY-LEGACY-GLOBAL-READ",
-                    "owner": "*",
-                    "folder": "*",
-                    "grantee": ag,
-                    "mode": "read",
-                    "source": "legacy_compat",
-                    "exclude": ["private_only", "_private"],
-                },
+                {"id": "POLICY-LEGACY-GLOBAL-READ", "owner": "*", "folder": "*", "grantee": ag, "mode": "read", "source": "legacy_compat", "direction": "inbound", "exclude": ["private_only", "_private"]},
                 *explicit_in,
             ],
         }
@@ -401,15 +385,7 @@ def evaluate_workspace_access(ops_dir: Path, viewer: str) -> dict[str, Any]:
             "authorized_workspaces": ["*"],
             "effective_read_scope": "all_public_workspaces_except_private_only",
             "effective_grants": [
-                {
-                    "id": "POLICY-GLOBAL-PUBLIC-READ",
-                    "owner": "*",
-                    "folder": "*",
-                    "grantee": ag,
-                    "mode": "read",
-                    "source": "connected_bots_wildcard",
-                    "exclude": ["private_only", "_private"],
-                },
+                {"id": "POLICY-GLOBAL-PUBLIC-READ", "owner": "*", "folder": "*", "grantee": ag, "mode": "read", "source": "connected_bots_wildcard", "direction": "inbound", "exclude": ["private_only", "_private"]},
                 *explicit_in,
             ],
         }
@@ -430,15 +406,7 @@ def evaluate_workspace_access(ops_dir: Path, viewer: str) -> dict[str, Any]:
     connected_peers = sorted(x for x in allowed if x not in (ag, "_public"))
     for peer in connected_peers:
         synth_grants.append(
-            {
-                "id": f"POLICY-PEER-{peer.upper()}",
-                "owner": peer,
-                "folder": "*",
-                "grantee": ag,
-                "mode": "read",
-                "source": "connected_workspace",
-                "exclude": ["private_only", "_private"],
-            }
+            {"id": f"POLICY-PEER-{peer.upper()}", "owner": peer, "folder": "*", "grantee": ag, "mode": "read", "source": "connected_workspace", "direction": "inbound", "exclude": ["private_only", "_private"]}
         )
     synth_grants.extend(explicit_in)
     eff_scope = "connected_workspaces_and_public" if (connected_peers or explicit_in) else "own_and_public_only"
@@ -711,7 +679,7 @@ def list_workspace(
     entries = []
     if recursive:
         for p in sorted(cur_dir.rglob("*")):
-            if p.name.startswith(".") and not (p.is_file() and p.name.lower() in _SAFE_DOT):
+            if p.name.startswith(".") and not ((p.is_file() and p.name.lower() in _SAFE_DOT) or (p.is_dir() and p.name.lower() in _SAFE_DOT_DIRS)):
                 continue
             rel_p = p.relative_to(broot).as_posix()
             if hide_private and _is_private_rel_path(rel_p):
@@ -720,7 +688,7 @@ def list_workspace(
             if len(entries) >= 500:
                 break
     else:
-        children = [p for p in cur_dir.iterdir() if (not p.name.startswith(".")) or (p.is_file() and p.name.lower() in _SAFE_DOT)]
+        children = [p for p in cur_dir.iterdir() if (not p.name.startswith(".")) or (p.is_file() and p.name.lower() in _SAFE_DOT) or (p.is_dir() and p.name.lower() in _SAFE_DOT_DIRS)]
         children.sort(key=lambda p: (0 if p.is_dir() else 1, p.name.lower()))
         for p in children[:300]:
             rel_p = p.relative_to(broot).as_posix()
@@ -728,33 +696,24 @@ def list_workspace(
                 continue
             entries.append(_entry_meta(broot, p))
 
-    # 单一事实源授权列表：
-    # - 本人查本人子仓：同时合并「我获得的跨仓读取权限 (pol['effective_grants'])」与「本子仓对外开放的文件夹授权 (outgoing_grants)」；
-    # - 管理员查指定子仓：返回该子仓对外开放的文件夹授权及该工位自身有效视野；
-    # - 跨仓访问队友子仓：返回命中的有效授权记录（含全局/连线只读策略）。
+    # 单一事实源授权列表：grants 严格保留入站授权（direction="inbound"，与 my_profile.granted_folders 100% 同集），出站单独放 outbound_grants（direction="outbound"）。
     outgoing_grants = [
-        g for g in load_folder_grants(ops_dir)
+        {**dict(g), "direction": "outbound"} for g in load_folder_grants(ops_dir)
         if str(g.get("owner", "")).lower() == owner
     ]
     if act_low == owner:
         combined_grants = list(pol["effective_grants"])
-        seen_gids = {str(g.get("id") or "") for g in combined_grants}
-        for og in outgoing_grants:
-            if str(og.get("id") or "") not in seen_gids:
-                combined_grants.append(og)
     elif is_owner_agent(ops_dir, act_low):
         target_pol = evaluate_workspace_access(ops_dir, owner)
         combined_grants = list(outgoing_grants)
         if target_pol["global_public_read"] and owner != "_public":
-            combined_grants.extend(
-                g for g in target_pol["effective_grants"] if str(g.get("source") or "") == "connected_bots_wildcard"
-            )
+            combined_grants.extend(g for g in target_pol["effective_grants"] if str(g.get("source") or "") == "connected_bots_wildcard")
     else:
-        combined_grants = list(grants or pol["effective_grants"])
+        combined_grants = [{**dict(g), "direction": str(g.get("direction") or "inbound")} for g in (grants or pol["effective_grants"])]
         seen_gids = {str(g.get("id") or "") for g in combined_grants}
         for og in outgoing_grants:
             if str(og.get("grantee") or "").strip().lower() == act_low and str(og.get("id") or "") not in seen_gids:
-                combined_grants.append(og)
+                combined_grants.append({**og, "direction": "inbound"})
                 seen_gids.add(str(og.get("id") or ""))
 
     return {
@@ -765,6 +724,7 @@ def list_workspace(
         "effective_read_scope": pol["effective_read_scope"],
         "authorized_workspaces": pol["authorized_workspaces"],
         "grants": combined_grants,
+        "outbound_grants": outgoing_grants if (act_low == owner or is_owner_agent(ops_dir, act_low)) else [],
     }
 
 
@@ -835,7 +795,7 @@ def write_workspace_file(
     if not ok:
         raise PermissionError(f"无权写入「{owner}」子仓文件「{norm}」；仅可写入本人子仓或获老板写入授权的文件夹")
     raw_text = str(content or "")
-    cleaned = pii_sanitizer.sanitize_text(raw_text, redact_pii=False, fix_homophone=False)
+    cleaned = pii_sanitizer.sanitize_text(raw_text, redact_pii=True, fix_homophone=False)
     masked = cleaned != raw_text
     if len(cleaned.encode("utf-8")) > MAX_WRITE_BYTES:
         raise ValueError(f"单文件最大支持 {MAX_WRITE_BYTES // (1024 * 1024)}MB，请拆分文件")

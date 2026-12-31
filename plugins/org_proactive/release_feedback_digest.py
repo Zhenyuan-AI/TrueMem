@@ -82,7 +82,7 @@ def _is_peer_verified_bug(ticket: dict[str, Any]) -> bool:
     creator = str(ticket.get("created_by") or "").strip().lower()
     reviewer = str(ticket.get("verified_by") or ticket.get("reviewer") or "").strip().lower()
     res_txt = str(ticket.get("result") or "")
-    if "重复关闭" in res_txt or "无法复现" in res_txt or "误报" in res_txt:
+    if any(k in res_txt for k in ("重复关闭", "无法复现", "未能复现", "未复现", "误报", "不成立")):
         return False
     return bool(reviewer) and reviewer != creator
 

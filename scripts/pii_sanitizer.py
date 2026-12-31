@@ -81,7 +81,7 @@ PLACEHOLDER_SUBSTRINGS = (
 )
 
 KV_ASSIGN_RE = re.compile(
-    r"""(?im)(^[\s]*?(?:export\s+)?["']?[A-Z0-9_]*?(?:API[_-]?KEY|APIKEY|APP[_-]?SECRET|SECRET[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|AUTH[_-]?TOKEN|BOT[_-]?TOKEN|SERVICE[_-]?ROLE[_-]?KEY|WEBHOOK[_-]?SECRET|DB[_-]?PASSWORD|DATABASE[_-]?PASSWORD|PASSWD|PASSWORD|DSN)["']?\s*[:=]\s*["']?)([^"'\s#,;\r\n]{8,})"""
+    r"""(?im)((?:^[\s]*?(?:export\s+)?|(?<![A-Za-z0-9_]))["']?[A-Z0-9_]*?(?:API[_-]?KEY|APIKEY|APP[_-]?SECRET|SECRET[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|AUTH[_-]?TOKEN|BOT[_-]?TOKEN|SERVICE[_-]?ROLE[_-]?KEY|WEBHOOK[_-]?SECRET|DB[_-]?PASSWORD|DATABASE[_-]?PASSWORD|PASSWD|PASSWORD|DSN)["']?\s*[:=]\s*["']?)([^"'\s#,;\r\n]{8,})"""
 )
 
 # ---- 5. 精准 PII 规则（身份证 / 银行卡 / 手机 / 邮箱） ----
@@ -283,6 +283,54 @@ def _redact_email_match(text: str, m: re.Match[str]) -> str:
     return f"{masked_local}@{raw_domain}"
 
 
+# 银行卡安全码（直接相邻 / 同句非相邻 / 倒装表述）
+CARD_CVV_DIRECT_RE = re.compile(
+    r"""((?:cvv2?|cvc2?|安全码)(?:码|号|\s*code)?[\s"'`“”‘’:=：=\-（(]*?(?:为|是|is|=|:|：)?[\s"'`“”‘’:=：=\-（(]*)(\d{3,5})(?![\d\-./年])""",
+    re.I,
+)
+CARD_CVV_REV_RE = re.compile(
+    r"""(?<![A-Za-z0-9\-./])(\d{3,4})(\s*[（(]?\s*(?:cvv2?|cvc2?|安全码)\b|\s*(?:是|为)\s*(?:cvv2?|cvc2?|安全码))""",
+    re.I,
+)
+_CVV_LINE_CUE_RE = re.compile(r"(?:cvv2?|cvc2?|安全码)", re.I)
+_CVV_INDIRECT_NUM_RE = re.compile(
+    r"""((?:记忆里是|记得是|好像是|填的|填写|输入|输了|改成|改为|背面是|尾号|是|为|was|is|entered)[\s"'`“”‘’:=：=\-（(]*)(\d{3,4})(?![\d年\-./:%次条行个页单秒分]|px|ms|mb|kb|gb)""",
+    re.I,
+)
+_CVV_YEAR_RE = re.compile(r"^(?:19|20)\d{2}$")
+
+
+def _redact_cvv_text(text: str) -> str:
+    if not _CVV_LINE_CUE_RE.search(text):
+        return text
+    lines = text.splitlines(keepends=True)
+    changed = False
+    for idx, line in enumerate(lines):
+        if not _CVV_LINE_CUE_RE.search(line):
+            continue
+        new_line = CARD_CVV_DIRECT_RE.sub(r"\1***", line)
+        new_line = CARD_CVV_REV_RE.sub(r"***\2", new_line)
+
+        def _indirect_repl(m: re.Match[str]) -> str:
+            digits = m.group(2)
+            if _CVV_YEAR_RE.match(digits):
+                return m.group(0)
+            prefix_ctx = new_line[max(0, m.start() - 12) : m.start()].lower()
+            if any(k in prefix_ctx for k in ("端口", "port", "行号", "line", "版本", "version", "status", "http")):
+                return m.group(0)
+            return f"{m.group(1)}***"
+
+        new_line = _CVV_INDIRECT_NUM_RE.sub(_indirect_repl, new_line)
+        if new_line != line:
+            lines[idx] = new_line
+            changed = True
+    return "".join(lines) if changed else text
+
+
+def _has_cvv_leak(text: str) -> bool:
+    return _redact_cvv_text(text) != text
+
+
 def sanitize_text(
     text: str,
     *,
@@ -315,8 +363,9 @@ def sanitize_text(
     if "Cookie" in out or "cookie" in out:
         out = COOKIE_HEADER_RE.sub(lambda m: f"{m.group(1)}[REDACTED_COOKIE]", out)
 
-    # 5. 通用 .env / 配置赋值
+    # 5. 通用 .env / 配置赋值与银行卡安全码（始终拦截，含直接/非相邻/倒装变体）
     out = KV_ASSIGN_RE.sub(_redact_kv_match, out)
+    out = _redact_cvv_text(out)
 
     # 6. 精准 PII（身份证 / 银行卡 / 手机号 / 邮箱）
     if redact_pii:
@@ -356,6 +405,8 @@ def audit_text_for_leaks(text: str, check_username: bool = True) -> list[dict[st
         if not is_placeholder_value(m.group(2)):
             hits.append({"kind": "uri_inline_password", "sample": "scheme://user:****@"})
             break
+    if _has_cvv_leak(text):
+        hits.append({"kind": "card_cvv", "sample": "CVV:***"})
     if check_username:
         home_name = Path.home().name
         if home_name and len(home_name) >= 2 and any(ord(c) > 127 for c in home_name):

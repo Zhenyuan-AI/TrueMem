@@ -32,7 +32,12 @@ _NOISE_TITLE_TOKENS = ("每日打卡", "巡检汇总", "挂起池", "自生成",
 
 
 def _dev_inbox_handles(ops_dir: Path) -> set[str]:
-    """Derive local R&D coordinator handles dynamically from member_meta.json (zero hardcoded IDs)."""
+    """Derive local R&D coordinator handles dynamically from member_meta.json (zero hardcoded IDs).
+
+    Explicitly excludes cloud business-organ coordinators (e.g. O1~O7 departments) so:
+    1) Outbound audit/QA tickets assigned to cloud coordinators never bounce back to local dev;
+    2) Cloud coordinators peer-verifying executor bug tickets are not misclassified as local dev closers.
+    """
     meta_raw = _load_json(Path(ops_dir) / "member_meta.json", {})
     members = (
         meta_raw.get("members")
@@ -46,7 +51,15 @@ def _dev_inbox_handles(ops_dir: Path) -> set[str]:
         tier = str(ent.get("tier") or "").strip().lower()
         caps = {str(c).strip().lower() for c in (ent.get("capabilities") or [])}
         role_txt = str(ent.get("role") or "").lower()
-        if tier in ("coordinator", "dev_coordinator") or "dev_inbox_owner" in caps or "总管协调" in role_txt:
+        dept_txt = str(ent.get("department") or "").strip().lower()
+        is_cloud_organ = bool(re.match(r"^o\d+", dept_txt))
+        is_local_chassis = dept_txt.startswith("k0") or "总装" in role_txt or "底盘" in role_txt
+        if (
+            tier == "dev_coordinator"
+            or "dev_inbox_owner" in caps
+            or "local_dev" in caps
+            or (tier == "coordinator" and (is_local_chassis or (not is_cloud_organ and "总管协调" in role_txt)))
+        ):
             out.add(str(h).strip().lower())
     return out
 
@@ -127,20 +140,31 @@ def _infer_project_id(ticket: dict[str, Any], known_projects: dict[str, dict[str
     if explicit and re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,39}", explicit):
         return explicit
 
+    known_sorted = sorted(known_projects.keys(), key=len, reverse=True)
     tref = str(ticket.get("ticket_ref") or "").strip().upper()
+    unregistered_cand = ""
     m = re.match(r"^#(?:IDEA|REQ|FEAT|BUG)-([A-Z0-9_-]+?)(?:-V[0-9A-Z._+-]+)?$", tref)
     if m:
         cand = m.group(1).strip().lower()
-        if cand in known_projects or re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,39}", cand):
+        if cand in known_projects:
             return cand
+        for pid in known_sorted:
+            if cand.startswith(f"{pid}-") or cand.startswith(f"{pid}_"):
+                return pid
+        if re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,39}", cand):
+            unregistered_cand = cand
 
     hay = f"{ticket.get('title', '')} {ticket.get('goal', '')} {ticket.get('status_text', '')}".lower()
-    for pid, pinfo in known_projects.items():
+    for pid in known_sorted:
+        if pid == "truemem":
+            continue
+        pinfo = known_projects.get(pid) or {}
         dname = str(pinfo.get("display_name") or "").lower()
-        if pid != "truemem" and (pid in hay or (dname and dname in hay)):
+        aliases = [str(a).strip().lower() for a in (pinfo.get("aliases") or []) if str(a).strip()]
+        if pid in hay or (dname and dname in hay) or any(al in hay for al in aliases):
             return pid
-    if "truesight" in hay or "真瞳" in hay or "search_mcp" in hay:
-        return "truesight"
+    if unregistered_cand and not known_projects:
+        return unregistered_cand
     return "truemem"
 
 
@@ -254,8 +278,16 @@ def poll_cloud_dev_inbox(
         res_txt = str(t.get("result") or "")
         res_low = res_txt.lower()
         closer_low = str(t.get("closed_by") or t.get("updated_by") or "").strip().lower()
-        already_fixed_done = st == "done" and (
+        hist_entries = t.get("history") if isinstance(t.get("history"), list) else []
+        dev_submitted_review = any(
+            isinstance(h, dict)
+            and str(h.get("by") or "").strip().lower() in dev_handles
+            and str(h.get("state") or "").strip().lower() in ("review", "done")
+            for h in hist_entries
+        )
+        already_fixed_done = st in ("done", "review") and (
             closer_low in dev_handles
+            or dev_submitted_review
             or any(
                 k in res_low
                 for k in (
@@ -263,6 +295,10 @@ def poll_cloud_dev_inbox(
                     "已闭环",
                     "已上线",
                     "已同步公开开源仓",
+                    "复核通过",
+                    "关单 done",
+                    "核验通过",
+                    "验收通过",
                     "fixed",
                     "resolved",
                     "published",
@@ -328,9 +364,15 @@ def poll_cloud_dev_inbox(
         # 4. Catch-all for direct dev-assigned actionable bug/PR/fix tickets filed WITHOUT #BUG/#PR- ref prefix
         to_low = str(t.get("to") or t.get("assignee") or "").strip().lower()
         title_str = str(t.get("title") or "").strip()
+        is_standing_or_audit = (
+            bool(t.get("is_persistent_duty"))
+            or tref.startswith(("#AUDIT", "#LONG-TERM", "#PMO", "#SITE-OWN", "#RELTEST", "#TEST-"))
+            or "长期" in title_str
+        )
         if (
             not tref.startswith("#BUG")
             and not tref.startswith("#PR-")
+            and not is_standing_or_audit
             and to_low in dev_handles
             and st in ("open", "review")
             and not _is_l2_gated(t)

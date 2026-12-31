@@ -142,15 +142,25 @@
     });
   }
 
+  function setComposerLocked(locked) {
+    ['tmTrInput', 'tmTrTtl', 'tmTrPickBtn', 'tmTrSendBtn'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.disabled = Boolean(locked);
+    });
+    var comp = document.querySelector('#tmTrPane .tm-tr-compose');
+    if (comp) comp.style.display = locked ? 'none' : '';
+  }
+
   function loadTransfers() {
     if (loading) return;
     loading = true;
     apiJson('/v1/personal-transfer?limit=80')
-      .then(function (d) { items = d.items || []; renderTransferList(); })
+      .then(function (d) { setComposerLocked(false); items = d.items || []; renderTransferList(); })
       .catch(function (e) {
         var box = document.getElementById('tmTrList');
-        if (box && e && e.status === 403) {
-          box.innerHTML = '<div style="padding:20px;text-align:center;color:#71717a;font-size:12.5px;">此通道仅限管理员本人多设备使用（沙箱/访客账号自动隔离）。</div>';
+        if (box && e && (e.status === 403 || e.status === 401)) {
+          setComposerLocked(true);
+          box.innerHTML = '<div style="padding:20px;text-align:center;color:#71717a;font-size:12.5px;">此通道仅限管理员本人多设备使用（沙箱/访客账号自动隔离，输入与发送入口已锁定）。</div>';
         }
       })
       .finally(function () { loading = false; });
@@ -193,16 +203,10 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-ch-tab]'), function (b) {
       b.classList.toggle('is-on', b.getAttribute('data-ch-tab') === mode);
     });
-    if (pane) pane.style.display = mode === 'transfer' ? 'flex' : 'none';
-    if (fr) {
-      fr.style.display = mode === 'team' ? 'block' : 'none';
-      if (mode === 'team' && !fr.getAttribute('src')) {
-        fr.setAttribute('src', fr.getAttribute('data-src') || '/relay?embed=1');
-      }
-      if (mode === 'team') setTimeout(styleRelayIframe, 350);
-    }
-    if (filterBtn) filterBtn.style.display = mode === 'team' ? 'inline-flex' : 'none';
-    if (mode === 'transfer') loadTransfers();
+    if (pane) pane.style.display = 'flex';
+    if (fr) fr.style.display = 'none';
+    if (filterBtn) filterBtn.style.display = 'none';
+    loadTransfers();
   }
 
   function mount() {
@@ -217,8 +221,7 @@
       if (titleSpan) {
         titleSpan.innerHTML = [
           '<div class="tm-tr-tabs">',
-          '  <button type="button" class="tm-tr-tab is-on" data-ch-tab="transfer">📱 我的传输助手</button>',
-          '  <button type="button" class="tm-tr-tab" data-ch-tab="team">🤖 团队群聊</button>',
+          '  <button type="button" class="tm-tr-tab is-on" data-ch-tab="transfer">跨设备私传通道（零脱敏）</button>',
           '</div>'
         ].join('');
       }

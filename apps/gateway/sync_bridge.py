@@ -117,7 +117,7 @@ def _invoke_asgi_sync(
         asgi_headers.extend(extra_headers)
     for k, v in req_headers.items():
         lk = k.lower()
-        if lk in ("authorization", "host", "content-length", "x-truemem-actor", "x-truemem-role"):
+        if lk in ("authorization", "host", "content-length", "x-truemem-actor", "x-truemem-role", "x-truemem-base-url"):
             continue
         asgi_headers.append((lk.encode("latin1", errors="ignore"), str(v).encode("latin1", errors="ignore")))
 
@@ -189,20 +189,38 @@ def call_teams_asgi_sync(
     req_headers: dict[str, str],
     body: bytes = b"",
     *,
-    actor: str = "owner",
-    actor_role: str = "owner",
+    actor: str = "",
+    actor_role: str = "",
 ) -> tuple[int, list[tuple[str, str]], bytes]:
-    """Invoke Teams & Ecology Gateway App synchronously."""
+    """Invoke Teams & Ecology Gateway App synchronously with strict fail-closed role forwarding."""
     global _TEAMS_APP
     from apps.gateway.teams_http import create_teams_app
 
     if _TEAMS_APP is None or getattr(_TEAMS_APP, "ops_dir", None) != Path(ops_dir):
         _TEAMS_APP = create_teams_app(Path(ops_dir), internal_token=_OWNER_TOKEN)
     extra = [
-        (b"x-truemem-actor", str(actor or "owner").encode("utf-8")),
-        (b"x-truemem-role", str(actor_role or "owner").encode("ascii", errors="ignore")),
+        (b"x-truemem-actor", str(actor or "").encode("utf-8")),
+        (b"x-truemem-role", str(actor_role or "").encode("ascii", errors="ignore")),
     ]
     return _invoke_asgi_sync(_TEAMS_APP, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
+
+
+def _resolve_web_role(web_user: str, is_bot_token: bool) -> str:
+    """Resolve authenticated HTTP session role strictly (fail-closed for empty, QA sandbox & bots).
+
+    - Empty / missing actor ALWAYS resolves to `anonymous` (rejected with 401).
+    - QA sandbox sessions (`qa_*` / `qa_sandbox`) NEVER receive `owner` privileges.
+    - Bot Bearer tokens receive `worker` unless explicitly `boss`/`owner`/`master`.
+    - Authenticated non-QA owner web sessions receive `owner`.
+    """
+    u = str(web_user or "").strip().lower()
+    if not u:
+        return "anonymous"
+    if u == "qa_sandbox" or u.startswith("qa_"):
+        return "qa_sandbox"
+    if is_bot_token:
+        return "owner" if u in ("boss", "owner", "master") else "worker"
+    return "owner"
 
 
 def dispatch_v1_http(
@@ -213,12 +231,23 @@ def dispatch_v1_http(
     req_headers: dict[str, str],
     body: bytes = b"",
     *,
-    web_user: str = "owner",
+    web_user: str = "",
     is_bot_token: bool = False,
 ) -> tuple[int, list[tuple[str, str]], bytes] | None:
-    """Unified /v1/* HTTP router with strict owner vs bot-token role isolation."""
+    """Unified /v1/* HTTP router with strict fail-closed owner vs qa_sandbox vs bot-token isolation."""
+    base_role = _resolve_web_role(web_user, is_bot_token)
+    if base_role == "anonymous":
+        err_body = b'{"ok":false,"error":"unauthorized: missing authenticated actor"}'
+        return 401, [("content-type", "application/json; charset=utf-8")], err_body
+    is_owner = base_role == "owner"
+    # QA sandbox is strictly read-only on /v1/* (never mutate live files or trigger dispatches)
+    if base_role == "qa_sandbox" and method.upper() not in ("GET", "HEAD", "OPTIONS"):
+        err_body = b'{"ok":false,"qa_sandbox":true,"error":"qa_sandbox is read-only on /v1/*"}'
+        return 403, [("content-type", "application/json; charset=utf-8")], err_body
     if path.startswith("/v1/relay/"):
-        is_owner = (not is_bot_token) or (str(web_user).lower() == "boss")
+        if base_role == "qa_sandbox":
+            err_body = b'{"ok":false,"qa_sandbox":true,"error":"qa_sandbox cannot access relay channel"}'
+            return 403, [("content-type", "application/json; charset=utf-8")], err_body
         return call_relay_asgi_sync(
             method,
             path,
@@ -229,6 +258,9 @@ def dispatch_v1_http(
             worker_id="" if is_owner else str(web_user),
         )
     if path.startswith("/v1/wuxing/"):
+        if base_role == "qa_sandbox":
+            err_body = b'{"ok":false,"qa_sandbox":true,"error":"qa_sandbox cannot access wuxing data plane"}'
+            return 403, [("content-type", "application/json; charset=utf-8")], err_body
         return call_wuxing_asgi_sync(method, path, query_string, req_headers, body)
     if path.startswith("/v1/verify/"):
         from apps.gateway.verify_http import VerifyGatewayApp
@@ -239,26 +271,28 @@ def dispatch_v1_http(
         from apps.gateway.daily_reports_http import DailyReportsGatewayApp
 
         dapp = DailyReportsGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
-        extra = [(b"x-truemem-actor", str(web_user or "owner").encode("utf-8"))]
+        extra = [
+            (b"x-truemem-actor", str(web_user or "owner").encode("utf-8")),
+            (b"x-truemem-role", base_role.encode("ascii")),
+        ]
         return _invoke_asgi_sync(dapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
     if path in ("/v1/bootstrap", "/v1/tickets/page", "/v1/personas/page", "/v1/alumni/page", "/v1/bus/page"):
         from apps.gateway.bootstrap_http import BootstrapGatewayApp
 
-        is_owner = (not is_bot_token) or (str(web_user).lower() == "boss")
         bapp = BootstrapGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
-        extra = [(b"x-truemem-role", (b"owner" if is_owner else b"worker"))]
+        extra = [(b"x-truemem-role", base_role.encode("ascii"))]
         return _invoke_asgi_sync(bapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
     if path.startswith("/v1/alumni"):
         from apps.gateway.alumni_http import AlumniGatewayApp
 
         aapp = AlumniGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
-        return _invoke_asgi_sync(aapp, method, path, query_string, req_headers, body, _OWNER_TOKEN)
+        extra = [(b"x-truemem-role", base_role.encode("ascii"))]
+        return _invoke_asgi_sync(aapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
     if path.startswith("/v1/departments"):
         from apps.gateway.departments_http import DepartmentsGatewayApp
 
-        is_owner = (not is_bot_token) or (str(web_user).lower() == "boss")
-        role = "owner" if is_owner else "worker"
-        if not is_owner:
+        role = base_role
+        if base_role == "worker":
             from plugins.org_proactive.ecology_dispatcher import is_dispatch_squad_member
 
             if is_dispatch_squad_member(Path(ops_dir), str(web_user)):
@@ -269,16 +303,14 @@ def dispatch_v1_http(
     if path.startswith("/v1/personal-transfer"):
         from apps.gateway.transfer_http import PersonalTransferGatewayApp
 
-        is_owner = (not is_bot_token) or (str(web_user).lower() == "boss")
         tapp = PersonalTransferGatewayApp(Path(ops_dir), internal_token=_OWNER_TOKEN)
-        extra = [(b"x-truemem-role", (b"owner" if is_owner else b"worker"))]
+        extra = [(b"x-truemem-role", base_role.encode("ascii"))]
         return _invoke_asgi_sync(tapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
     if path.startswith("/v1/releases"):
         from apps.gateway.releases_http import ReleasesGatewayApp
 
-        is_owner = (not is_bot_token) or (str(web_user).lower() == "boss")
-        role = "owner" if is_owner else "worker"
-        if not is_owner:
+        role = base_role
+        if base_role == "worker":
             from plugins.org_proactive.ecology_dispatcher import is_dispatch_squad_member
 
             if is_dispatch_squad_member(Path(ops_dir), str(web_user)):
@@ -298,9 +330,8 @@ def dispatch_v1_http(
         ]
         return _invoke_asgi_sync(rapp, method, path, query_string, req_headers, body, _OWNER_TOKEN, extra)
     if path.startswith(("/v1/teams", "/v1/bots/", "/v1/ecology/")):
-        is_owner = (not is_bot_token) or (str(web_user).lower() == "boss")
-        role = "owner" if is_owner else "worker"
-        if not is_owner:
+        role = base_role
+        if base_role == "worker":
             from plugins.org_proactive.ecology_dispatcher import is_dispatch_squad_member
 
             if is_dispatch_squad_member(Path(ops_dir), str(web_user)):
@@ -334,7 +365,7 @@ def resolve_web_asset(root_dir: Path, url_path: str) -> tuple[Path, str] | None:
     dist = (root_dir / "apps" / "web" / "dist").resolve()
     if not dist.is_dir():
         return None
-    if clean in ("/console", "/ade"):
+    if clean in ("", "/", "/index.html", "/console", "/ade"):
         idx = (dist / "index.html").resolve()
         return (idx, _SAFE_MIME[".html"]) if idx.is_file() else None
     if clean.startswith("/assets/"):

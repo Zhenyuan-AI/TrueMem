@@ -988,22 +988,8 @@ class LLMClient:
         if oai_tools:
             payload["tools"] = oai_tools
             payload["tool_choice"] = "auto"
-        try:
-            data = self._http_post(url, headers, payload)
-        except RuntimeError as exc:
-            err_s = str(exc)
-            is_openrouter_free = (
-                "openrouter.ai" in url.lower()
-                and self.model.endswith(":free")
-                and self.model != "openrouter/free"
-                and any(code in err_s for code in ("HTTP 404", "HTTP 429", "HTTP 502", "HTTP 503"))
-            )
-            if not is_openrouter_free:
-                raise
-            # OpenRouter free model retired/404 or rate-limited -> transparently fall back once to openrouter/free router
-            fb_payload = dict(payload)
-            fb_payload["model"] = "openrouter/free"
-            data = self._http_post(url, headers, fb_payload)
+        from plugins.org_proactive.dream_fallback import post_with_openrouter_fallback
+        data = post_with_openrouter_fallback(self._http_post, url=url, headers=headers, payload=payload, current_model=self.model)
         choice = (data.get("choices") or [{}])[0]
         msg = choice.get("message") or {}
         content = str(msg.get("content") or "").strip()

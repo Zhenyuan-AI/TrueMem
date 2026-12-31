@@ -36,7 +36,7 @@ class DepartmentsGatewayApp:
 
     def _authorized(self, headers: dict[str, str]) -> bool:
         if not self.internal_token:
-            return True
+            return False
         auth_h = headers.get("authorization", "").strip()
         cand = auth_h[7:].strip() if auth_h.lower().startswith("bearer ") else ""
         return bool(cand) and hmac.compare_digest(cand, self.internal_token)
@@ -80,7 +80,7 @@ class DepartmentsGatewayApp:
         if not self._authorized(headers):
             await self._send_json(send, 401, {"ok": False, "error": "unauthorized"})
             return
-        role = headers.get("x-truemem-role", "owner").strip().lower()
+        role = headers.get("x-truemem-role", "").strip().lower() or "worker"
 
         try:
             if method == "GET" and path == "/v1/departments":

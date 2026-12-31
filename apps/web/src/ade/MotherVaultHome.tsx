@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiGet, type AdeBotItem } from './adeApi'
+import { AdeDialog } from './AdeDialog'
+import { AdeNavIcon } from './AdeIcons'
 import { routePath } from './routesManifest'
 
 export interface RingMonthItem {
@@ -167,7 +169,8 @@ export function MotherVaultHome({
                 </h1>
               </div>
               <span className="ade-pulse-chip">
-                ● {sentinelStatus === 'online' ? '哨兵在线' : 'SQLite 热读'} {bootstrapMs ? `· ${bootstrapMs}ms` : ''}
+                <span className="ade-dot on" style={{ marginRight: 6 }} />
+                {sentinelStatus === 'online' ? '哨兵在线' : 'SQLite 热读'} {bootstrapMs ? `· ${bootstrapMs}ms` : ''}
               </span>
             </div>
 
@@ -187,9 +190,11 @@ export function MotherVaultHome({
             </div>
 
             <div className="ade-action-bar">
-              <button className="ade-btn primary" onClick={onOpenBots}>进入全舰 Bot 舱室 →</button>
-              <button className="ade-btn" onClick={onOpenComms}>📱 跨设备传输助手</button>
-              <button className="ade-btn" onClick={onOpenDream}>☾ 晨间交付</button>
+              <button className="ade-btn primary" style={{ gap: 5 }} onClick={onOpenBots}>进入全舰 Bot 舱室 <AdeNavIcon name="arrowRight" size={14} /></button>
+              <button className="ade-btn" onClick={onOpenComms}>跨设备传输助手</button>
+              <button className="ade-btn" onClick={onOpenDream} style={{ gap: 5 }}>
+                <AdeNavIcon name="dream" size={14} /> 晨间交付
+              </button>
             </div>
           </div>
         </section>
@@ -198,7 +203,7 @@ export function MotherVaultHome({
         <section className="ade-stack-sm">
           <div className="ade-stage-row">
             <strong style={{ fontSize: 13 }}>全舰 Bot 生命舱（所有 Bot 归属并汇流于此母仓）</strong>
-            <button className="ade-icon-btn" onClick={onOpenBots}>查看全部 {bots.length} 席与画像账本 →</button>
+            <button className="ade-icon-btn" style={{ gap: 4 }} onClick={onOpenBots}>查看全部 {bots.length} 席与画像账本 <AdeNavIcon name="arrowRight" size={13} /></button>
           </div>
           <div className="ade-fleet-grid">
             {bots.slice(0, 6).map((b) => (
@@ -248,13 +253,9 @@ export function MotherVaultHome({
         </section>
       </div>
 
-      {verbatim && (
-        <div className="ade-dialog-backdrop" onClick={() => setVerbatim(null)}>
-          <div className="ade-dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="ade-stage-row">
-              <strong>{verbatim.title}</strong>
-              <button className="ade-icon-btn" onClick={() => setVerbatim(null)}>✕</button>
-            </div>
+      <AdeDialog open={Boolean(verbatim)} title={verbatim?.title || ''} onClose={() => setVerbatim(null)}>
+        {verbatim && (
+          <>
             <div className="ade-muted">session: {verbatim.sid}</div>
             {verbatim.loading && <div className="ade-muted">加载 100% 原始对话中…</div>}
             {verbatim.err && <div className="ade-error">{verbatim.err}</div>}
@@ -264,9 +265,9 @@ export function MotherVaultHome({
                 <pre className="ade-pre-text">{String(t.content || '').slice(0, 1200)}</pre>
               </div>
             ))}
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AdeDialog>
     </div>
   )
 }

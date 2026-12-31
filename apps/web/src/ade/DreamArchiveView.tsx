@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiGet, apiPost, normalizeCards, type AdeCardItem } from './adeApi'
+import { ConfirmActionDialog, type PendingConfirmAction } from './ConfirmActionDialog'
 import { routePath } from './routesManifest'
 
 export function DreamArchiveView() {
@@ -11,39 +12,51 @@ export function DreamArchiveView() {
   const [notice, setNotice] = useState('')
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(false)
+  const [reloadSeq, setReloadSeq] = useState(0)
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null)
+  const [confirmBusy, setConfirmBusy] = useState(false)
 
   useEffect(() => {
     let alive = true
     setLoading(true)
     setErr('')
+    const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
     if (sub === 'dream') {
-      Promise.all([
-        apiGet(routePath('proactive_dashboard'), 5_000).catch(() => ({ cards: [] })),
-        apiGet<Record<string, unknown>>(routePath('dream_status'), 5_000).catch(() => null),
+      Promise.allSettled([
+        apiGet(routePath('proactive_dashboard'), 5_000),
+        apiGet<Record<string, unknown>>(routePath('dream_status'), 5_000),
       ])
         .then(([pRes, dRes]) => {
           if (!alive) return
-          setCards(normalizeCards(pRes))
-          setDreamStatus(dRes)
+          const errs: string[] = []
+          if (pRes.status === 'fulfilled') setCards(normalizeCards(pRes.value))
+          else { setCards([]); errs.push(`加载晨间交付失败：${errMsg(pRes.reason)}`) }
+          if (dRes.status === 'fulfilled') setDreamStatus(dRes.value)
+          else { setDreamStatus(null); errs.push(`加载夜间整理状态失败：${errMsg(dRes.reason)}`) }
+          if (errs.length > 0) setErr(errs.join('；'))
         })
-        .catch((e) => alive && setErr(`加载晨间交付失败：${e instanceof Error ? e.message : e}`))
         .finally(() => alive && setLoading(false))
     } else {
-      Promise.all([
-        apiGet<Record<string, unknown>>(routePath('connectors_detect'), 10_000).catch(() => ({} as Record<string, unknown>)),
-        apiGet<Record<string, unknown>>(routePath('overview'), 10_000).catch(() => null),
+      Promise.allSettled([
+        apiGet<Record<string, unknown>>(routePath('connectors_detect'), 10_000),
+        apiGet<Record<string, unknown>>(routePath('overview'), 10_000),
       ])
         .then(([cRes, oRes]) => {
           if (!alive) return
-          const rawList = Array.isArray(cRes?.connectors) ? cRes.connectors : Array.isArray(cRes?.items) ? cRes.items : []
-          setConnectors(rawList as Record<string, unknown>[])
-          setOverview(oRes)
+          const errs: string[] = []
+          if (cRes.status === 'fulfilled') {
+            const v = cRes.value
+            const rawList = Array.isArray(v?.connectors) ? v.connectors : Array.isArray(v?.items) ? v.items : []
+            setConnectors(rawList as Record<string, unknown>[])
+          } else { setConnectors([]); errs.push(`加载数据源失败：${errMsg(cRes.reason)}`) }
+          if (oRes.status === 'fulfilled') setOverview(oRes.value)
+          else { setOverview(null); errs.push(`加载封存总览失败：${errMsg(oRes.reason)}`) }
+          if (errs.length > 0) setErr(errs.join('；'))
         })
-        .catch((e) => alive && setErr(`加载数据源失败：${e instanceof Error ? e.message : e}`))
         .finally(() => alive && setLoading(false))
     }
     return () => { alive = false }
-  }, [sub])
+  }, [sub, reloadSeq])
 
   async function runDreamNow() {
     setNotice('正在唤醒后台做梦提炼…')
@@ -90,7 +103,12 @@ export function DreamArchiveView() {
 
       <div className="ade-scroll ade-pad-stage">
         {notice && <div className="ade-notice" style={{ marginBottom: 10 }}>{notice}</div>}
-        {err && <div className="ade-error" style={{ marginBottom: 10 }}>{err}</div>}
+        {err && (
+          <div className="ade-error ade-stage-row" role="alert" style={{ marginBottom: 10 }}>
+            <span>{err}</span>
+            <button className="ade-btn" onClick={() => setReloadSeq((n) => n + 1)}>重试</button>
+          </div>
+        )}
 
         {sub === 'dream' ? (
           <div className="ade-stack">
@@ -102,8 +120,32 @@ export function DreamArchiveView() {
                 </div>
               </div>
               <div className="ade-action-bar">
-                <button className="ade-btn" onClick={runProactiveNow}>主动巡检</button>
-                <button className="ade-btn primary" onClick={runDreamNow}>立即做一次梦</button>
+                <button
+                  className="ade-btn"
+                  onClick={() =>
+                    setPendingConfirm({
+                      title: '确认触发主动巡检',
+                      message: '立即运行一次后台主动驱动器巡检脉冲，是否继续？',
+                      confirmLabel: '确认触发',
+                      run: runProactiveNow,
+                    })
+                  }
+                >
+                  主动巡检
+                </button>
+                <button
+                  className="ade-btn primary"
+                  onClick={() =>
+                    setPendingConfirm({
+                      title: '确认立即执行做梦提炼',
+                      message: '立即触发夜间记忆整理与晨间提炼将消耗一次模型整理配额，是否继续？',
+                      confirmLabel: '确认执行',
+                      run: runDreamNow,
+                    })
+                  }
+                >
+                  立即做一次梦
+                </button>
               </div>
             </div>
 
@@ -114,8 +156,32 @@ export function DreamArchiveView() {
                 <div style={{ fontWeight: 600 }}>{c.title}</div>
                 {c.summary && <div className="ade-muted" style={{ lineHeight: 1.5 }}>{c.summary}</div>}
                 <div className="ade-action-bar" style={{ justifyContent: 'flex-end' }}>
-                  <button className="ade-btn" onClick={() => actCard(c.id, 'dismiss')}>先放着</button>
-                  <button className="ade-btn primary" onClick={() => actCard(c.id, 'approve')}>批准落盘</button>
+                  <button
+                    className="ade-btn"
+                    onClick={() =>
+                      setPendingConfirm({
+                        title: '确认暂缓交付卡',
+                        message: `确定先暂缓处理晨间交付卡「${c.title}」吗？`,
+                        confirmLabel: '确认暂缓',
+                        run: () => actCard(c.id, 'dismiss'),
+                      })
+                    }
+                  >
+                    先放着
+                  </button>
+                  <button
+                    className="ade-btn primary"
+                    onClick={() =>
+                      setPendingConfirm({
+                        title: '确认批准落盘',
+                        message: `确定批准落盘晨间交付卡「${c.title}」吗？`,
+                        confirmLabel: '确认批准落盘',
+                        run: () => actCard(c.id, 'approve'),
+                      })
+                    }
+                  >
+                    批准落盘
+                  </button>
                 </div>
               </div>
             ))}
@@ -148,6 +214,16 @@ export function DreamArchiveView() {
           </div>
         )}
       </div>
+      <ConfirmActionDialog
+        pending={pendingConfirm}
+        busy={confirmBusy}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={async () => {
+          if (!pendingConfirm) return
+          setConfirmBusy(true)
+          try { await pendingConfirm.run() } finally { setConfirmBusy(false); setPendingConfirm(null) }
+        }}
+      />
     </>
   )
 }

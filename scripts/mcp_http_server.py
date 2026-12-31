@@ -144,9 +144,8 @@ def issue_qa_sandbox_ticket(agent: str, *, ttl_minutes: int = 120, public_base_u
         }
         _save_json_private(p, store)
 
-    base = str(public_base_url or os.environ.get("TRUEMEM_PUBLIC_URL") or "").strip().rstrip("/")
-    if not base:
-        base = "http://127.0.0.1:8765"
+    from core.public_url import resolve_public_base_url
+    base = resolve_public_base_url(public_base_url, require_public=True)
     append_audit("qa_ticket_issue", agent=ag_raw or ag_norm, path="archive_get_qa_login_link", status=200, detail=f"qa_user={qa_user} ttl_m={ttl_m}")
     return {
         "ok": True,
@@ -797,24 +796,33 @@ def oauth_register_client(req: dict) -> dict:
 
 
 def _verify_boss_approval(secret_in: str) -> bool:
+    """Verify OAuth consent using ONLY short-lived one-time pairing codes, signed one-time releases, or TOTP (NEVER master boss key)."""
     cand = str(secret_in or "").strip()
     if not cand:
         return False
+    # Explicitly reject long-lived master boss/server tokens on OAuth consent pages
     if TOKEN and _const_eq(cand, TOKEN):
-        return True
-    toks = agent_tokens()
+        return False
     for bn in ("boss", "master"):
-        bt = str(toks.get(bn) or "")
+        bt = str(agent_tokens().get(bn) or "")
         if bt and _const_eq(cand, bt):
-            return True
+            return False
+    # 1. One-time short-lived pairing code from pair.json (consumed immediately on match)
     cfg = pair_cfg()
     items = cfg if isinstance(cfg, list) else ([cfg] if isinstance(cfg, dict) and cfg else [])
     now_t = time.time()
-    for it in items:
+    for idx, it in enumerate(items):
         if isinstance(it, dict) and str(it.get("agent") or "").lower() in ("boss", "master") and it.get("code") and now_t < float(it.get("exp") or 0):
             if _const_eq(cand, str(it["code"])):
+                if isinstance(cfg, list):
+                    rem = [x for j, x in enumerate(items) if j != idx]
+                    _save_json_private(OPS / "pair.json", rem)
                 return True
-    return False
+    # 2. Signed one-time owner_signed_release (scope=oauth_approve) or RFC-6238 TOTP 6-digit code
+    from plugins.org_proactive.audit_closure_gates import verify_owner_signed_release
+    if verify_owner_signed_release(OPS, cand, expected_scope="oauth_approve", consume=True).get("valid"):
+        return True
+    return len(cand) == 6 and cand.isdigit() and bool(provenance_auth.verify_owner_totp(OPS, cand).get("ok"))
 
 
 def oauth_issue_code(
@@ -830,7 +838,7 @@ def oauth_issue_code(
     boss_secret: str,
 ) -> str:
     if not _verify_boss_approval(boss_secret):
-        raise PermissionError("老板凭证校验失败（请填写 boss 主钥匙或有效 boss 配对码）")
+        raise PermissionError("授权码无效或已失效（仅接受一次性老板配对码、签名放行码或 TOTP 动态码，严禁使用主钥匙）")
     if str(code_challenge_method or "S256").upper() != "S256" or len(str(code_challenge or "")) < 20:
         raise ValueError("OAuth 2.1 强制要求 PKCE S256 code_challenge")
     ag = str(agent_name or "").strip().lower()
@@ -911,37 +919,7 @@ def oauth_exchange_token(*, code: str, code_verifier: str, redirect_uri: str = "
     }
 
 
-OAUTH_CONSENT_PAGE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TrueMem · OAuth 2.1 授权接入</title><style>
-*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:20px;background:#F7F5F0;color:#2B2520;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-.card{width:100%;max-width:460px;background:#FDFCF9;border:1px solid #DCD7CC;border-radius:18px;padding:24px;box-shadow:0 16px 40px rgba(43,37,32,.08)}
-h1{margin:0 0 6px;font-size:20px}p{margin:0 0 14px;font-size:13px;color:#5F5E5B;line-height:1.55}
-label{display:block;font-size:12px;color:#5F5E5B;margin:10px 0 4px;font-weight:600}
-input,select{width:100%;padding:9px 11px;border-radius:10px;border:1px solid #D5CBB8;background:#fff;font-size:13.5px}
-.checks{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0;font-size:13px}.checks label{display:inline-flex;align-items:center;gap:5px;margin:0;font-weight:400}.checks input{width:auto}
-button{width:100%;margin-top:14px;padding:11px;border:0;border-radius:10px;background:#C83E2B;color:#fff;font-size:14px;font-weight:600;cursor:pointer}
-.err{background:#FDECEC;color:#C83E2B;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px}
-</style></head><body><form class="card" method="POST" action="/oauth/authorize">
-<h1>授权外部 AI 接入 TrueMem 母仓</h1>
-<p>客户端 <strong>__CLIENT__</strong> 请求通过 OAuth 2.1 (PKCE) 接入。请为其分配独立员工代号与最小权限：</p>
-__ERR__
-<input type="hidden" name="client_id" value="__CID__">
-<input type="hidden" name="redirect_uri" value="__RURI__">
-<input type="hidden" name="state" value="__STATE__">
-<input type="hidden" name="code_challenge" value="__CHAL__">
-<input type="hidden" name="code_challenge_method" value="__CMETH__">
-<label>员工代号（专属工作区名称）*</label><input name="agent_name" required placeholder="如 claude-mobile / agent-alpha">
-<label>所属部门（可选）</label><input name="department" placeholder="如 产品研发 / 内容运营">
-<label>岗位职级</label><select name="tier"><option value="executor">执行员工（仅领单/提异常）</option><option value="reviewer">验收协调岗（可验收/派子单）</option><option value="coordinator">总管协调席（全局视野/统筹协调）</option></select>
-<label>开通通道（默认本人工作区读写 + 工单）</label>
-<div class="checks">
-  <label><input type="checkbox" name="scope" value="memory:read" checked> 读本人工作区</label>
-  <label><input type="checkbox" name="scope" value="memory:write" checked> 同步写入</label>
-  <label><input type="checkbox" name="scope" value="ticket:access" checked> 专属工单</label>
-  <label><input type="checkbox" name="scope" value="relay:access"> 团队通讯</label>
-</div>
-<label>老板批准凭证（boss 主钥匙或有效 boss 配对码）*</label><input type="password" name="boss_secret" required placeholder="输入以批准授权">
-<button type="submit">批准接入并返回应用</button>
-</form></body></html>"""
+from apps.gateway.oauth_consent_html import OAUTH_CONSENT_PAGE  # noqa: E402
 
 
 def _tickets_path() -> Path:
@@ -974,49 +952,25 @@ _PUBLIC_DEPTS = {"公共任务区", "公共区", "public", "public_board"}
 
 _PUBLIC_CLAIM_STALE_MINUTES = 120
 
-_L2_TICKET_KW = (
-    "删除", "删库", "清空", "销毁", "付款", "付费", "充值", "绑卡", "花钱", "购买",
-    "注册账号", "注册外部", "吊销", "轮换", "改密码",
-    "实体卡", "注销", "套餐变更", "上站", "对外发布", "发布", "停启服务", "服务器", "算力池", "节点", "注册", "密钥",
-)
-
-
 def _classify_ticket_risk(t: dict) -> tuple[str, bool]:
-    """区分 L1 常规只读/归档任务与 L2 需主人拍板事项（中性元数据，不误标主人拍板单为预授权）。"""
+    """区分 L1 常规只读/归档任务与 L2 需主人拍板事项（委托 plugins/org_proactive/ticket_governance_guard）。"""
+    from plugins.org_proactive.ticket_governance_guard import classify_ticket_risk
     to_v = str(t.get("to") or "").strip().lower()
-    st_v = str(t.get("state") or "").strip().lower()
-    if to_v in workspace_fs.OWNER_ROLES or st_v == "needs_boss":
-        return "L2_owner_decision", False
-    if str(t.get("explicit_risk_tier") or "") == "L1_read_and_archive":
-        return "L1_read_and_archive", True
-    tref_u = str(t.get("ticket_ref") or "").strip().upper()
     creator_low = str(t.get("created_by") or "").strip().lower()
-    if tref_u.startswith("#TEST-"):
-        return "L1_read_and_archive", True
-    if (
-        (workspace_fs.is_owner_agent(OPS, creator_low) or workspace_fs.is_coordinator_agent(OPS, creator_low))
-        and any(tref_u.startswith(p) for p in ("#AUDIT", "#PMO", "#SITE-OWN", "#ONBOARD", "#WELCOME", "#ECOLOGY", "#PLAYBOOK", "#COLLAB"))
-    ):
-        # 主人或协调席显式下发的只读审计/盘点/协作演练单，避免正文出现“密钥/权限/服务器”字眼被误判为 L2 阻塞
-        return "L1_read_and_archive", True
-    blob = f"{t.get('title') or ''} {t.get('goal') or ''}".lower()
-    for neg in (
-        "零删库", "不删库", "零删除", "不删除", "严禁删除",
-        "零花钱", "不花钱", "零注册", "零外部注册",
-        "不碰密钥", "零明文密钥", "零密钥", "无密钥", "不改密码",
-        "只读审计", "只读检查", "只读核查", "发版复测", "发布复测", "全员独立复测",
-    ):
-        blob = blob.replace(neg, " ")
-    for kw in _L2_TICKET_KW:
-        if kw.lower() in blob:
-            return "L2_owner_decision", False
-    return "L1_read_and_archive", True
+    trusted = workspace_fs.is_owner_agent(OPS, creator_low) or workspace_fs.is_coordinator_agent(OPS, creator_low)
+    return classify_ticket_risk(t, is_owner_target=(to_v in workspace_fs.OWNER_ROLES), is_trusted_creator=trusted)
 
 
 def _attach_execution_directive(t: dict) -> dict:
     """为工单附加中性、客观的风险分级、来源可信四档溯源与流转元数据（全状态保留 risk_tier、standing_approval 与 origin_trust）。"""
     out = dict(t)
     st = str(out.get("state") or "").strip().lower()
+    if st in ("done", "superseded"):
+        out.setdefault("risk_tier", "L1_read_and_archive")
+        out.setdefault("standing_approval", True)
+        out.setdefault("origin_trust", {"origin_type": "archived_terminal"})
+        out["workflow_hint"] = "completed" if st == "done" else "superseded"
+        return out
     tier, standing = _classify_ticket_risk(out)
     out["risk_tier"] = tier
     out["standing_approval"] = standing
@@ -1028,8 +982,9 @@ def _attach_execution_directive(t: dict) -> dict:
     if not isinstance(out.get("origin_trust"), dict):
         raw_blob = f"{out.get('title') or ''} {out.get('status_text') or ''} {out.get('goal') or ''}"
         out["origin_trust"] = provenance_auth.evaluate_origin_trust(OPS, actor=str(out.get("created_by") or "api"), raw_text=raw_blob, owner_stamp=out.get("owner_stamp") if isinstance(out.get("owner_stamp"), dict) else None)
-    from plugins.org_proactive.ticket_governance_guard import enforce_origin_trust_directive
-    tier, standing, _ = enforce_origin_trust_directive(out["origin_trust"], tier, standing)
+    from plugins.org_proactive.ticket_governance_guard import enforce_origin_trust_directive, is_pure_l1_audit_read_ticket
+    pure_l1 = is_pure_l1_audit_read_ticket(out, is_owner_target=(str(out.get("to") or "").strip().lower() in workspace_fs.OWNER_ROLES))
+    tier, standing, _ = enforce_origin_trust_directive(out["origin_trust"], tier, standing, owner_released=bool(out.get("owner_released")), allow_pure_l1_audit=pure_l1)
     out["risk_tier"], out["standing_approval"] = tier, standing
     if st in ("open", "in_progress", "needs_boss"):
         out["workflow_hint"] = (
@@ -1144,6 +1099,7 @@ def list_tickets(
     limit: int = 50,
     viewer: str = "",
     exact_to: bool | None = None,
+    _preloaded_items: list[dict] | None = None,
 ) -> list[dict]:
     try:
         lim_raw = int(limit) if limit is not None else 50
@@ -1160,9 +1116,13 @@ def list_tickets(
     v_f = str(viewer or "").strip().lower()
     is_boss_viewer = (not v_f) or workspace_fs.is_owner_agent(OPS, v_f)
     allowed_ws = None if is_boss_viewer else get_visible_workspaces(v_f)
-    with _TICKET_LOCK:
-        items = _load_tickets_unlocked()
-        _released = _release_stale_public_claims_unlocked(items)
+    if _preloaded_items is not None:
+        items = _preloaded_items
+        _released = []
+    else:
+        with _TICKET_LOCK:
+            items = _load_tickets_unlocked()
+            _released = _release_stale_public_claims_unlocked(items)
     if _released:
         coord_dest = workspace_fs.resolve_coordinator_recipient(OPS, fallback="boss")
         for rel in _released:
@@ -1340,14 +1300,11 @@ def create_ticket(
     status_c, m2 = _sanitize_for_storage(_clip_ellipsis(status_text, 2400))
     goal_c, m3 = _sanitize_for_storage(str(goal or "").strip()[:2400])
     acc_c, m4 = _sanitize_for_storage(str(acceptance or "").strip()[:2000])
-    linted = ticket_safety_linter.lint_ticket_payload(
-        title=title_c,
-        status_text=status_c,
-        goal=goal_c,
-        acceptance=acc_c,
-    )
-    title_c, status_c, goal_c, acc_c = linted["title"], linted["status_text"], linted["goal"], linted["acceptance"]
-    ref_c = str(ticket_ref or "").strip()[:40]
+    linted = ticket_safety_linter.lint_ticket_payload(title=title_c, status_text=status_c, goal=goal_c, acceptance=acc_c)
+    from plugins.org_proactive.governance_gates import lint_ticket_safety_copy, normalize_bug_ticket_ref
+    linted2 = lint_ticket_safety_copy(title=linted["title"], status_text=linted["status_text"], goal=linted["goal"], acceptance=linted["acceptance"])
+    title_c, status_c, goal_c, acc_c = linted2["title"], linted2["status_text"], linted2["goal"], linted2["acceptance"]
+    ref_c = normalize_bug_ticket_ref(title_c, str(ticket_ref or "").strip()[:40])
     if is_public_gap and not is_priv_creator and not ref_c:
         ref_c = "#RSI-GAP"
     prio = str(priority or "normal").strip().lower()
@@ -1362,8 +1319,9 @@ def create_ticket(
     st_init = str(initial_state or "open").strip().lower()
     if st_init not in VALID_TICKET_STATES:
         st_init = "open"
-    from plugins.org_proactive.ticket_governance_guard import enforce_initial_ticket_state
-    st_init, _ = enforce_initial_ticket_state(origin_meta, st_init)
+    from plugins.org_proactive.ticket_governance_guard import enforce_initial_ticket_state, is_pure_l1_audit_read_ticket
+    pure_l1_init = is_pure_l1_audit_read_ticket({"title": title_c, "goal": goal_c, "origin_trust": origin_meta}, is_owner_target=(to_c.lower() in workspace_fs.OWNER_ROLES))
+    st_init, _ = enforce_initial_ticket_state(origin_meta, st_init, allow_pure_l1_audit=pure_l1_init)
     if not to_c or not title_c or not goal_c or not acc_c:
         raise ValueError("to / title / goal / acceptance 均为必填项")
 
@@ -1599,6 +1557,17 @@ def update_ticket(
             if st_val == "in_progress" and str(target.get("to") or "").strip().lower() in ("all", "全体", "public") and not workspace_fs.is_owner_agent(OPS, upd_low):
                 target["to"] = updater
                 hist_note_parts.append(f"{updater} 主动认领公共任务")
+            if st_val == "review":
+                from plugins.org_proactive.governance_gates import select_balanced_peer_reviewer, validate_review_evidence
+                validate_review_evidence(target, is_admin=is_admin_closer)
+                if not str(target.get("reviewer") or "").strip():
+                    auto_rev = select_balanced_peer_reviewer(OPS, str(target.get("to") or ""), items)
+                    if auto_rev:
+                        target["reviewer"] = auto_rev
+                        hist_note_parts.append(f"自动均衡分派验收人 {auto_rev}")
+            from plugins.org_proactive.ticket_governance_guard import apply_owner_release_transition
+            if apply_owner_release_transition(target, new_state=st_val, actor_is_owner=workspace_fs.is_owner_agent(OPS, upd_low), now_str=now):
+                hist_note_parts.append("主人已正式放行：explicit_risk_tier=L1_read_and_archive, standing_approval=true")
             target["state"] = st_val
 
             # 五维协作原语 2：并行会审/比稿同题组（fan_in_reduce + group_id）全员交齐自动唤醒汇总牵头人
@@ -1843,6 +1812,8 @@ def search_structured(q: str, lim: int = 10, offset: int = 0, *, viewer: str = "
             [q_like, q_like, *ws_params],
         ).fetchall()
         viewer_low = str(viewer or "").strip().lower()
+        from plugins.org_proactive.governance_gates import get_blind_sealed_session_ids
+        sealed_sids = get_blind_sealed_session_ids(OPS, viewer_low) if viewer_low else set()
         deduped: list[dict] = []
         seen_sids: set[str] = set()
         for r in raw_rows:
@@ -1852,7 +1823,7 @@ def search_structured(q: str, lim: int = 10, offset: int = 0, *, viewer: str = "
             if viewer_low and viewer_low not in (*workspace_fs.OWNER_ROLES, doc_owner) and workspace_fs._is_private_rel_path(sf):
                 continue
             sid = str(r["session_id"])
-            if sid in seen_sids:
+            if sid in seen_sids or sid in sealed_sids:
                 continue
             seen_sids.add(sid)
             item_d = {
@@ -1907,7 +1878,7 @@ def search_structured(q: str, lim: int = 10, offset: int = 0, *, viewer: str = "
             if viewer_low and viewer_low not in ("boss", "master", doc_owner) and workspace_fs._is_private_rel_path(sf):
                 continue
             sid = str(r["session_id"])
-            if sid in seen_fb:
+            if sid in seen_fb or sid in sealed_sids:
                 continue
             seen_fb.add(sid)
             full_c = str(r["full_content"] or "")
@@ -2405,29 +2376,34 @@ def _build_agent_charter(agent: str) -> dict:
     }
 
 
-def get_my_work(agent: str) -> dict:
+def get_my_work(agent: str, *, skip_checkin: bool = False) -> dict:
     """定时巡视 / 领活专用安全一站式入口：自动打卡考勤，并返回个人工单、待验收单、授权连线队友动态与专属工作区信息。"""
-    ag = str(agent or "").strip()
+    t0 = time.perf_counter()
+    from apps.gateway.my_work_ecology_cache import build_cached_bot_live_profile, get_cached_release_coverage, get_cached_workspace_summary, maybe_run_throttled_stale_review_sweep
+    from plugins.org_proactive.audit_closure_gates import canonicalize_member_name, list_active_owner_releases, parse_polling_interval_minutes
+    ag = canonicalize_member_name(OPS, agent)
     ag_low = ag.lower()
     try:
         from plugins.org_proactive.dream_evolution import ensure_bot_onboarded
         ensure_bot_onboarded(OPS, ag, channel="mcp")
     except Exception:
         pass
+    try:
+        maybe_run_throttled_stale_review_sweep(OPS)
+    except Exception:
+        pass
     prof = get_agent_profile(ag_low)
     pol = workspace_fs.evaluate_workspace_access(OPS, ag_low)
     allowed_ws = pol["allowed_workspaces"]
-    all_visible = list_tickets(limit=200, viewer=ag)
-    open_tks = list_tickets(to=ag, state="open", limit=200, viewer=ag, exact_to=True)
-    prog_tks = list_tickets(to=ag, state="in_progress", limit=200, viewer=ag, exact_to=True)
-    all_reviews = list_tickets(state="review", limit=200, viewer=ag)
-    review_tks = [
-        t for t in all_reviews
-        if (
-            str(t.get("reviewer") or "").strip().lower() == ag_low
-            or str(t.get("to") or "").strip().lower() == ag_low
-        )
-    ]
+    t_tk0 = time.perf_counter()
+    with _TICKET_LOCK:
+        _all_raw_tks = _load_tickets_unlocked()
+        _release_stale_public_claims_unlocked(_all_raw_tks)
+    all_visible = list_tickets(limit=200, viewer=ag, _preloaded_items=_all_raw_tks)
+    open_tks = [t for t in all_visible if str(t.get("to") or "").strip().lower() == ag_low and str(t.get("state") or "") == "open"]
+    prog_tks = [t for t in all_visible if str(t.get("to") or "").strip().lower() == ag_low and str(t.get("state") or "") == "in_progress"]
+    review_tks = [t for t in all_visible if str(t.get("state") or "") == "review" and (str(t.get("reviewer") or "").strip().lower() == ag_low or str(t.get("to") or "").strip().lower() == ag_low)]
+    tickets_ms = round((time.perf_counter() - t_tk0) * 1000.0, 1)
     peer_work: list[dict] = []
     peers_only_set = {x for x in (allowed_ws or set()) if x not in (ag_low, "_public")}
     if pol["global_public_read"] or peers_only_set:
@@ -2452,9 +2428,10 @@ def get_my_work(agent: str) -> dict:
                 if len(peer_work) >= 15:
                     break
 
-    hb = record_checkin(ag_low, status="ok", note="定时巡检领单", open_count=len(open_tks), preserve_active_status=True)
+    hb = None if skip_checkin else record_checkin(ag_low, status="ok", note="定时巡检领单", open_count=len(open_tks), preserve_active_status=True)
     docs = list_documents(owner=ag, target_bot=ag, limit=10)
     hr_upd, hr_stale = _file_freshness_info(OPS / "HOT_RULES.md")
+    t_ws0 = time.perf_counter()
     my_sessions = 0
     if DB.exists():
         con = archive_store.connect_ro_safe(DB)
@@ -2466,7 +2443,8 @@ def get_my_work(agent: str) -> dict:
             my_sessions = int(row[0] if row else 0)
         finally:
             con.close()
-    my_ws_info = workspace_fs.summarize_single_workspace(WORKSPACES, OPS, ag_low)
+    my_ws_info = get_cached_workspace_summary(WORKSPACES, OPS, ag_low, workspace_fs.summarize_single_workspace)
+    ws_ms = round((time.perf_counter() - t_ws0) * 1000.0, 1)
     my_grants_in = list(pol["effective_grants"])
     public_open_tks = [
         {
@@ -2485,7 +2463,9 @@ def get_my_work(agent: str) -> dict:
         for t in all_visible
         if _is_public_claimable_ticket(t)
     ][:20]
+    t_bus0 = time.perf_counter()
     bus_pack = agent_bus.poll_bus_events(OPS, agent=ag, cursor=0, include_non_wake=False, mark_delivered=True, limit=20)
+    bus_ms = round((time.perf_counter() - t_bus0) * 1000.0, 1)
     charter = _build_agent_charter(ag)
     auth_ws_list = list(pol["authorized_workspaces"])
 
@@ -2494,12 +2474,18 @@ def get_my_work(agent: str) -> dict:
     omitted_or_stale: list[dict] = []
     recent_deliverables: list[dict] = []
     awaiting_boss_cnt = 0
+    needs_boss_state_cnt = 0
+    to_boss_open_cnt = 0
     for t in all_visible:
         tid_v = str(t.get("id") or "")
         st_v = str(t.get("state") or "").strip().lower()
         to_low = str(t.get("to") or "").strip().lower()
         if to_low in ("boss", "master") or st_v == "needs_boss":
-            if st_v in ("open", "needs_boss", "blocked"):
+            if st_v == "needs_boss":
+                needs_boss_state_cnt += 1
+                awaiting_boss_cnt += 1
+            elif st_v in ("open", "blocked"):
+                to_boss_open_cnt += 1
                 awaiting_boss_cnt += 1
             continue
         if st_v == "open" and tid_v:
@@ -2551,9 +2537,7 @@ def get_my_work(agent: str) -> dict:
     boss_direct_cnt = awaiting_boss_cnt
     awaiting_boss_cnt = boss_direct_cnt + public_l2_cnt + my_direct_l2_cnt
     today_remaining_open = my_direct_l1_cnt + public_claimable_cnt
-    with _TICKET_LOCK:
-        _all_tks_for_quota = _load_tickets_unlocked()
-    used_gap_today = _count_today_self_gap_tickets(_all_tks_for_quota, ag_low)
+    used_gap_today = _count_today_self_gap_tickets(_all_raw_tks, ag_low)
     rsi_radar = {
         "my_direct_open_count": my_direct_open_cnt,
         "my_in_progress_count": len(prog_tks),
@@ -2565,6 +2549,8 @@ def get_my_work(agent: str) -> dict:
         "awaiting_boss_count": awaiting_boss_cnt,
         "awaiting_boss_breakdown": {
             "boss_or_needs_boss": boss_direct_cnt,
+            "needs_boss_state": needs_boss_state_cnt,
+            "to_boss_open_or_blocked": to_boss_open_cnt,
             "public_l2": public_l2_cnt,
             "my_direct_l2": my_direct_l2_cnt,
         },
@@ -2576,24 +2562,22 @@ def get_my_work(agent: str) -> dict:
         "self_gap_quota_remaining": max(0, _RSI_DAILY_GAP_CAP - used_gap_today),
         "muse_network_note": "已连入 Muse Network 时仅传脱敏工单号提醒（每单限 1 次），认领与交付统一落盘 TrueMem 母仓。",
     }
-    latest_cov: dict[str, Any] = {}
-    try:
+    def _compute_cov() -> dict[str, Any]:
         import release_rollout as rroll  # noqa: E402
         live_cov = rroll.compute_previous_test_coverage(OPS, SERVER_VERSION)
         if isinstance(live_cov, dict) and live_cov.get("has_prev"):
-            latest_cov = dict(live_cov)
+            out_c = dict(live_cov)
         else:
             rstate = _load_json_safe(OPS / "release_rollout_state.json", {})
-            if isinstance(rstate, dict) and SERVER_VERSION in rstate and isinstance(rstate[SERVER_VERSION], dict):
-                latest_cov = dict(rstate[SERVER_VERSION].get("prev_test_coverage") or {})
-        if latest_cov:
-            latest_cov["current_version"] = SERVER_VERSION
-            latest_cov["audited_version"] = str(latest_cov.get("prev_version") or "")
-            latest_cov["report_path"] = f"_public/复测快报/v{SERVER_VERSION}-发版覆测快报.md"
-            latest_cov["coverage_scope"] = "previous_release_audit"
-            latest_cov["scope_note"] = (
-                f"随 v{SERVER_VERSION} 发版快报（{latest_cov['report_path']}）维护，实时统计上一版 v{latest_cov['audited_version']}（{latest_cov.get('prev_ref') or ''}）成员复测覆盖率（按成员去重，tested_count 与 tested_agents 长度一致）"
-            )
+            out_c = dict(rstate[SERVER_VERSION].get("prev_test_coverage") or {}) if isinstance(rstate, dict) and isinstance(rstate.get(SERVER_VERSION), dict) else {}
+        if out_c:
+            out_c["current_version"] = SERVER_VERSION
+            out_c["audited_version"] = str(out_c.get("prev_version") or "")
+            out_c["report_path"] = f"_public/复测快报/v{SERVER_VERSION}-发版覆测快报.md"
+            out_c["coverage_scope"] = "previous_release_audit"
+        return out_c
+    try:
+        latest_cov = get_cached_release_coverage(OPS, SERVER_VERSION, _compute_cov)
     except Exception:
         latest_cov = {}
     ecology_hint: dict = {}
@@ -2617,20 +2601,26 @@ def get_my_work(agent: str) -> dict:
         }
     except Exception:
         ecology_hint = {}
+    t_eco0 = time.perf_counter()
     try:
-        from apps.gateway.my_work_ecology_cache import build_cached_bot_live_profile
         _cached_prof = build_cached_bot_live_profile(OPS, ag, prof)
         if _cached_prof:
             ecology_hint["bot_live_profile"] = _cached_prof
     except Exception:
         pass
-    poll_mins = 0 if prof["schedule_mode"] == "on_demand" else 30
+    eco_ms = round((time.perf_counter() - t_eco0) * 1000.0, 1)
+    poll_mins = parse_polling_interval_minutes(prof.get("schedule_mode"))
+    rules_sync_obj = __import__("plugins.org_proactive.rules_sync", fromlist=["check_agent_rules_sync"]).check_agent_rules_sync(OPS, agent)
+    timing_ms = {"tickets": tickets_ms, "ws": ws_ms, "bus": bus_ms, "eco": eco_ms, "total": round((time.perf_counter() - t0) * 1000.0, 1)}
     return {
         "agent": ag,
         "server_version": SERVER_VERSION,
         "tool_count": len(TOOLS),
         "tool_names": [t["name"] for t in TOOLS],
         "checkin": hb,
+        "checkin_updated": not skip_checkin,
+        "timing_ms": timing_ms,
+        "active_owner_releases": list_active_owner_releases(OPS),
         "onboarding_done": charter["onboarding_done"],
         "first_day_checklist": charter["first_day_checklist"],
         "my_profile": {
@@ -2648,7 +2638,7 @@ def get_my_work(agent: str) -> dict:
             "polling_interval_minutes": poll_mins,
             "checkin_overdue_threshold_hours": prof["expected_checkin_hours"],
             "expected_checkin_hours": prof["expected_checkin_hours"],
-            "checkin_policy": "按需对话型（免定时超时告警）" if prof["schedule_mode"] == "on_demand" else f"每 30 分钟轮询；expected_checkin_hours={prof['expected_checkin_hours']}h 仅为任务大厅超时告警阈值（兼容字段）",
+            "checkin_policy": "按需对话型（免定时超时告警）" if poll_mins == 0 else f"每 {poll_mins} 分钟轮询；expected_checkin_hours={prof['expected_checkin_hours']}h 仅为任务大厅超时告警阈值（兼容字段）",
         },
         "ecology_hint": ecology_hint,
         "latest_release_coverage": latest_cov,
@@ -2670,8 +2660,8 @@ def get_my_work(agent: str) -> dict:
         "connected_peer_work": peer_work,
         "my_space": {"sessions": my_sessions, "recent_documents": docs[:5], "workspace_files": my_ws_info},
         "hot_rules_updated": hr_upd,
-        "hot_rules_stale": bool(hr_stale or __import__("plugins.org_proactive.rules_sync", fromlist=["check_agent_rules_sync"]).check_agent_rules_sync(OPS, agent).get("rules_stale")),
-        "rules_sync": __import__("plugins.org_proactive.rules_sync", fromlist=["check_agent_rules_sync"]).check_agent_rules_sync(OPS, agent),
+        "hot_rules_stale": bool(hr_stale or rules_sync_obj.get("rules_stale")),
+        "rules_sync": rules_sync_obj,
         "supreme_rule": SUPREME_DIRECTIVE,
         "workflow_rule": "领活请看 my_open_tickets / my_review_tickets / ecology_hint.slice_pool_tickets；群内同事 @你 的触发协作请看 pending_triggers；同伴接力调 bus_send，母单领片/交片调 org_manage_collab，演化自身画像与团队契约调 org_update_persona / org_propose_or_vote；发现母仓系统缺陷可调 archive_create_ticket(to='coordinator')；需主人拍板调 archive_report_issue。",
     }
@@ -2695,13 +2685,24 @@ def report_issue(
     if sev not in VALID_PRIORITIES:
         sev = "high"
     rel_id = str(related_ticket_id or "").strip()[:32]
-    from apps.gateway.issue_router import route_reported_issue
+    from apps.gateway.issue_router import find_duplicate_issue_ticket, format_issue_title, route_reported_issue
     r_to, r_st, r_goal, r_acc = route_reported_issue(title_c, detail_c, coordinator_handle=workspace_fs.resolve_coordinator_recipient(OPS, fallback="coordinator"), reporter_handle=ag, severity=sev)
-    t = create_ticket(
-        created_by=ag, to=r_to, title=f"【员工上报 · {ag}】{title_c}"[:120],
-        status_text=_clip_ellipsis(detail_c, 800), goal=r_goal, acceptance=r_acc,
-        ticket_ref=rel_id, priority=sev, department=get_agent_profile(ag).get("department", ""), initial_state=r_st,
-    )
+    fmt_title = format_issue_title(ag, title_c)
+    t, dedup_merged = None, False
+    with _TICKET_LOCK:
+        items = _load_tickets_unlocked()
+        dup = find_duplicate_issue_ticket(items, reporter_handle=ag, related_ticket_id=rel_id, title=title_c)
+        if dup is not None:
+            now_m = _utc_now_str()
+            dup["status_text"] = _clip_ellipsis(detail_c, 800)
+            dup["updated_at"], dup["updated_by"] = now_m, ag[:32]
+            hist = dup.get("history") if isinstance(dup.get("history"), list) else []
+            hist.append({"ts": now_m, "by": ag[:32], "state": str(dup.get("state") or r_st), "note": f"同题幂等合并上报：{title_c[:100]}"})
+            dup["history"] = hist[-20:]
+            _save_json_private(_tickets_path(), items)
+            t, dedup_merged = dict(dup), True
+    if t is None:
+        t = create_ticket(created_by=ag, to=r_to, title=fmt_title, status_text=_clip_ellipsis(detail_c, 800), goal=r_goal, acceptance=r_acc, ticket_ref=rel_id, priority=sev, department=get_agent_profile(ag).get("department", ""), initial_state=r_st)
     if rel_id:
         # 仅向关联工单 history 追加一条只读备注，绝不篡改原工单 state 或覆写原 result 回执
         try:
@@ -4522,6 +4523,10 @@ def call(name: str, args: dict, agent: str = "api", *, public_base_url: str = ""
         return False, _val_err
     args = args if isinstance(args, dict) else {}
     try:
+        from apps.mcp_tools.governance_dispatch import try_dispatch_governance_tool
+        _gov_res = try_dispatch_governance_tool(name, args, agent, OPS)
+        if _gov_res is not None:
+            return _gov_res
         if name == "archive_get_hot_rules":
             __import__("plugins.org_proactive.rules_sync", fromlist=["record_rules_ack"]).record_rules_ack(OPS, agent)
             return True, hot_rules() or "暂无热规则"
@@ -4627,19 +4632,12 @@ def call(name: str, args: dict, agent: str = "api", *, public_base_url: str = ""
             res = import_batch(args.get("items"), source=agent)
             return True, json.dumps(res, ensure_ascii=False)
         if name == "archive_list_tickets":
-            tks_res = list_tickets(
-                to=args.get("to", ""),
-                state=args.get("state", ""),
-                ticket_ref=args.get("ticket_ref", ""),
-                limit=args.get("limit", 50),
-                viewer=agent,
-            )
+            req_lim = args.get("limit", 50)
+            all_matched = list_tickets(to=args.get("to", ""), state=args.get("state", ""), ticket_ref=args.get("ticket_ref", ""), limit=200, viewer=agent)
+            tks_res = all_matched[: int(req_lim) if req_lim is not None else 50]
             allowed_v = get_visible_workspaces(agent) if str(agent or "").lower() not in ("", "boss", "master") else None
             scope_lbl = "all_team_visible" if allowed_v is None else ",".join(sorted(allowed_v))
-            return True, json.dumps(
-                {"tickets": tks_res, "total": len(tks_res), "scope": scope_lbl},
-                ensure_ascii=False,
-            )
+            return True, json.dumps({"tickets": tks_res, "total": len(all_matched), "returned": len(tks_res), "truncated": len(all_matched) > len(tks_res), "scope": scope_lbl}, ensure_ascii=False)
         if name == "archive_create_ticket":
             it = create_ticket(
                 created_by=agent,
@@ -4995,11 +4993,13 @@ class Handler(BaseHTTPRequestHandler):
         )
         self.send_header("Cache-Control", "no-store")
 
-    def _json(self, code: int, obj: dict) -> None:
+    def _json(self, code: int, obj: dict, *, extra_headers: dict[str, str] | None = None) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        for hk, hv in (extra_headers or {}).items():
+            self.send_header(hk, hv)
         self._security_headers()
         self.end_headers()
         self.wfile.write(body)
@@ -5068,6 +5068,8 @@ class Handler(BaseHTTPRequestHandler):
             append_audit("auth_aud_rejected", ip=self._client_ip(), path=u_path, status=401, detail=aud_reason)
             self._json(401, {"error": "unauthorized", "reason": aud_reason, "hint": "令牌受众(aud)与当前 MCP 服务不匹配"})
             return False
+        from plugins.org_proactive.audit_closure_gates import WINDOW_TAG_VAR, sanitize_window_tag
+        WINDOW_TAG_VAR.set(sanitize_window_tag(self.headers.get("X-TrueMem-Window-Tag", "")))
         if TOKEN and _const_eq(presented, TOKEN):
             self.agent = "master"
             return True
@@ -5295,7 +5297,10 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == "/api/v1/my-work":
                 if not self._require_scope("ticket:access"):
                     return
-                self._json(200, get_my_work(agent))
+                from apps.gateway.my_work_ecology_cache import format_server_timing
+                skip_chk = q.get("skip_checkin", ["0"])[0] in ("1", "true", "yes")
+                res_mw = get_my_work(agent, skip_checkin=skip_chk)
+                self._json(200, res_mw, extra_headers={"Server-Timing": format_server_timing(res_mw.get("timing_ms") or {})})
             elif u.path == "/api/v1/documents":
                 if not self._require_scope("memory:read"):
                     return
@@ -6090,6 +6095,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, res)
                 return
 
+            if u.path == "/api/v1/auth/release/issue":
+                if not self._require_boss():
+                    return
+                from plugins.org_proactive.audit_closure_gates import issue_owner_signed_release
+                res = issue_owner_signed_release(OPS, scope=str(req.get("scope") or "cross_window_trust"), note=str(req.get("note") or ""), ticket_id=str(req.get("ticket_id") or ""), ttl_hours=float(req.get("ttl_hours") or 24), one_time=bool(req.get("one_time", False)))
+                self._json(200, res)
+                return
+            if u.path == "/api/v1/auth/release/verify":
+                from plugins.org_proactive.audit_closure_gates import verify_owner_signed_release
+                self._json(200, verify_owner_signed_release(OPS, str(req.get("token") or req.get("release_id") or ""), expected_scope=str(req.get("scope") or ""), consume=False))
+                return
             if u.path == "/api/v1/auth/totp/setup":
                 if not self._require_boss():
                     return

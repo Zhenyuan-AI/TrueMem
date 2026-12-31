@@ -119,7 +119,7 @@ def _should_exclude(rel_posix: str, include_roots: set[str] | None = None) -> bo
     if not parts:
         return True
     top = parts[0]
-    if include_roots and top not in include_roots and rel_posix not in include_roots:
+    if include_roots and top not in include_roots and rel_posix not in include_roots and not any(rel_posix.startswith(r.rstrip("/") + "/") for r in include_roots):
         return True
     if top in EXCLUDED_TOP_DIRS or top.startswith(("site-", "bot-")):
         return True
@@ -314,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
             manifest=res["manifest"],
             bundle_bytes=Path(res["bundle_path"]).read_bytes(),
             published_by="ci",
-            overwrite_existing=False,
+            overwrite_existing=True,
         )
         res["registered"] = reg_rec
         if args.dispatch_tests:

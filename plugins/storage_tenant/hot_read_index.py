@@ -23,6 +23,9 @@ from typing import Any, Callable, Iterator, Mapping, Optional
 from plugins.storage_tenant.dual_write_adapter import (
     PATH_ENV, DualWriteAdapter, _hash, _require, switch_enabled as dw_enabled,
 )
+from plugins.storage_tenant.schema import (
+    SCHEMA_FLAVOR_DUAL_WRITE, assert_o1_schema_flavor, record_o1_schema_flavor,
+)
 
 HOT_READ_SWITCH_ENV = "TRUEMEM_SQLITE_HOT_READ"
 WAL_WARN_BYTES_ENV = "TRUEMEM_WAL_WARN_BYTES"
@@ -231,7 +234,9 @@ class HotReadIndex:
     def ensure_schema(self) -> None:
         if self._schema_ready and Path(self._path()).is_file(): return
         with self._rw_tx(init_wal=True) as con:
+            assert_o1_schema_flavor(con, SCHEMA_FLAVOR_DUAL_WRITE)
             for stmt in _SCHEMA: con.execute(stmt)
+            record_o1_schema_flavor(con, SCHEMA_FLAVOR_DUAL_WRITE)
         self._schema_ready = True
 
     def _ticket_conflict(self, ticket_id: str, tenant_id: str) -> bool:

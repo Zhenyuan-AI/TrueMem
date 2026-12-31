@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiGet, apiPost } from './adeApi'
+import { AdeDialog } from './AdeDialog'
+import { AdeNavIcon } from './AdeIcons'
 import { routePath } from './routesManifest'
 
 export interface PersonaLedgerRow {
@@ -229,7 +231,7 @@ export function PersonasLedgerView({
             ) : depts.map((d) => (
               <div key={d.id} className="ade-card ade-stack-sm">
                 <div className="ade-stage-row">
-                  <strong>🏢 {d.name}</strong>
+                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><AdeNavIcon name="building" size={14} /> {d.name}</strong>
                   <span className="ade-badge">{(d.members || []).length} 人</span>
                 </div>
                 <div className="ade-muted">职能：{(d.function_tags || []).join(' / ') || '通用'}</div>
@@ -271,27 +273,27 @@ export function PersonasLedgerView({
         )}
       </div>
 
-      {selected && (
-        <div className="ade-dialog-backdrop" onClick={() => setSelected(null)}>
-          <div className="ade-dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="ade-stage-row">
-              <strong>{selected.display_name}（{selected.grade} 级 · 信用 {selected.credit_score}）</strong>
-              <button className="ade-icon-btn" onClick={() => setSelected(null)}>✕</button>
-            </div>
+      <AdeDialog
+        open={Boolean(selected)}
+        title={selected ? `${selected.display_name}（${selected.grade} 级 · 信用 ${selected.credit_score}）` : ''}
+        onClose={() => setSelected(null)}
+      >
+        {selected && (
+          <>
             <div className="ade-muted">部门：{selected.department} · 结单 {selected.done_count} · 互审 {selected.review_count}</div>
             <div className="ade-tag-row">{selected.tags.map((t) => <span key={t} className="ade-badge">{t}</span>)}</div>
             <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{selected.bio || '尚未申报自主性格画像'}</div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AdeDialog>
 
-      {selectedAlumni && (
-        <div className="ade-dialog-backdrop" onClick={() => setSelectedAlumni(null)}>
-          <div className="ade-dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="ade-stage-row">
-              <strong>历史档案：{selectedAlumni.handle}</strong>
-              <button className="ade-icon-btn" onClick={() => setSelectedAlumni(null)}>✕</button>
-            </div>
+      <AdeDialog
+        open={Boolean(selectedAlumni)}
+        title={selectedAlumni ? `历史档案：${selectedAlumni.handle}` : ''}
+        onClose={() => setSelectedAlumni(null)}
+      >
+        {selectedAlumni && (
+          <>
             <div className="ade-muted">原部门：{selectedAlumni.department} · 信用 {selectedAlumni.credit_score} · 子仓：{selectedAlumni.workspace_path}</div>
             <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{selectedAlumni.bio || '无文字简介'}</div>
             <div className="ade-action-bar" style={{ justifyContent: 'flex-end' }}>
@@ -299,9 +301,9 @@ export function PersonasLedgerView({
                 导出档案 JSON
               </a>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AdeDialog>
     </>
   )
 }

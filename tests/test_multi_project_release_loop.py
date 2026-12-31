@@ -39,8 +39,10 @@ class TestMultiProjectReleaseLoop(unittest.TestCase):
             "boss": {"tier": "owner"},
         }
         (ops_dir / "member_meta.json").write_text(json.dumps(meta), encoding="utf-8")
-        hb = {"bots": {f"tester_{i}": {"last_checkin": "2026-12-28 20:00:00 +08:00"} for i in range(1, 11)}}
-        hb["bots"]["auditor_1"] = {"last_checkin": "2026-12-28 20:05:00 +08:00"}
+        from datetime import datetime, timedelta, timezone
+        now_hb = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S +08:00")
+        hb = {"bots": {f"tester_{i}": {"last_checkin": now_hb} for i in range(1, 11)}}
+        hb["bots"]["auditor_1"] = {"last_checkin": now_hb}
         (ops_dir / "heartbeats.json").write_text(json.dumps(hb), encoding="utf-8")
         (ops_dir / "tickets.json").write_text("[]", encoding="utf-8")
 
